@@ -53,6 +53,7 @@ vi.mock("@/lib/supabase", () => ({
 import { deleteReviewAlbum, exportReviewSheet, getReviewClient, openReviewRound, saveReviewFeedback } from "@/lib/photo-review";
 import { POST } from "@/app/api/review/route";
 import { GET as downloadPhoto } from "@/app/api/review/download/route";
+import { generateMetadata } from "@/app/review/[albumId]/page";
 
 const albumId = "00000000-0000-0000-0000-000000000001";
 const album = { id: albumId, title: "Album khách", createdAt: "2026-01-01" };
@@ -181,6 +182,13 @@ describe("photo review downloads", () => {
 });
 
 describe("photo review rounds", () => {
+  it("labels the browser and chat previews with the current round", async () => {
+    mocks.requests.push({ data: { number: 2 } });
+    const title = "Duyệt ảnh sửa vòng 2 — Album khách";
+    const metadata = await generateMetadata({ params: Promise.resolve({ albumId }) });
+    expect(metadata).toMatchObject({ title, openGraph: { title }, twitter: { title } });
+  });
+
   it("opens a new round with the actual Drive folder names and leaves old feedback in its own row", async () => {
     mocks.requests.push({ data: { payload: submitted } });
     mocks.rpc.mockResolvedValueOnce({ data: true });

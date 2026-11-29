@@ -157,7 +157,7 @@ function AdminReviews({ onExpired, initialAlbumId, initialRound }: ReviewDestina
         albumId: selected.album.id, round: selected.round.number, folderUrl: nextFolderUrl
       });
       await select(selected.album.id, result.number);
-      setNotice(`Đã mở vòng ${result.number}. Khách tiếp tục dùng link hiện tại.`);
+      setNotice(`Đã mở vòng ${result.number}. Bấm nút sao chép link để gửi khách.`);
     });
   }
 
@@ -197,7 +197,8 @@ function AdminReviews({ onExpired, initialAlbumId, initialRound }: ReviewDestina
   }
 
   const activeRound = selected?.round;
-  const clientPath = selected ? `/review/${selected.album.id}` : "";
+  const latestRoundNumber = selected?.rounds[0].number;
+  const clientPath = selected ? `/review/${selected.album.id}?round=${latestRoundNumber}` : "";
   return <div className="review-admin-layout">
     <aside className="review-admin-sidebar">
       <section className="panel">
@@ -232,9 +233,10 @@ function AdminReviews({ onExpired, initialAlbumId, initialRound }: ReviewDestina
         <header className="review-admin-detail-header">
           <h2>{selected.album.title}</h2>
           <div className="review-actions">
-            <button type="button" className="secondary icon-button" aria-label="Sao chép link" title="Sao chép link" onClick={() => {
+            <button type="button" className="secondary icon-button" aria-label={`Sao chép link vòng ${latestRoundNumber}`}
+              title={`Sao chép link vòng ${latestRoundNumber}`} onClick={() => {
               void navigator.clipboard.writeText(new URL(clientPath, location.origin).href)
-                .then(() => setNotice("Đã sao chép link duyệt."), () => setError("Không sao chép được link. Hãy mở trang khách và sao chép địa chỉ."));
+                .then(() => setNotice(`Đã sao chép link duyệt vòng ${latestRoundNumber}.`), () => setError("Không sao chép được link. Hãy mở trang khách và sao chép địa chỉ."));
             }}><Copy size={18} aria-hidden="true" /></button>
             <a href={clientPath} className="icon-button" target="_blank" rel="noreferrer"
               aria-label="Mở trang khách" title="Mở trang khách"><ExternalLink size={18} aria-hidden="true" /></a>

@@ -47,9 +47,10 @@ function roundKey(albumId: string, number: number) {
   return `${albumId}:${String(number).padStart(10, "0")}`;
 }
 
-function roundQuery(albumId: string) {
+function roundQuery<Columns extends string>(albumId: string, columns: Columns) {
   return getSupabaseServer().from(APP_RECORDS_TABLE)
-    .select("payload").eq("scope", "studio").eq("collection", ROUNDS).eq("workspace_id", albumId);
+    .select(columns).eq("scope", "studio").eq("collection", ROUNDS).eq("workspace_id", albumId)
+    .order("record_id", { ascending: false }).limit(1).maybeSingle();
 }
 
 export async function getReviewAlbum(id: unknown) {
@@ -68,10 +69,17 @@ async function getRound(albumId: string, number?: unknown) {
     if (!round) throw new ReviewError("Không tìm thấy vòng duyệt.", 404);
     return round;
   }
-  const { data, error } = await roundQuery(albumId).order("record_id", { ascending: false }).limit(1).maybeSingle();
+  const { data, error } = await roundQuery(albumId, "payload");
   if (error) throw new Error(error.message);
   if (!data) throw new ReviewError("Không tìm thấy vòng duyệt.", 404);
   return data.payload as StoredRound;
+}
+
+export async function getReviewShareTitle(albumId: string) {
+  const album = await getReviewAlbum(albumId);
+  const { data, error } = await roundQuery(album.id, "number:payload->number");
+  if (error) throw new Error(error.message);
+  return data?.number ? `Duyệt ảnh sửa vòng ${data.number} — ${album.title}` : `${album.title} - duyệt ảnh sửa`;
 }
 
 function summarize(round: StoredRound): ReviewRoundSummary {
