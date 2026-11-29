@@ -16,6 +16,7 @@ type GalleryProps = {
   folder: string | null;
   feedbackOnly: boolean;
   feedback: ReviewFeedback;
+  feedbackPhotoIds?: string[];
   admin?: boolean;
   downloadEnabled?: boolean;
   onEdit?: (id: string, feedback: ReviewPhotoFeedback) => void;
@@ -31,7 +32,7 @@ export default function PhotoReviewGallery(props: GalleryProps) {
   return <ReviewGalleryPage key={key} {...props} />;
 }
 
-function ReviewGalleryPage({ albumId, round, folder, feedbackOnly, feedback, admin, downloadEnabled, onEdit, notice }: GalleryProps) {
+function ReviewGalleryPage({ albumId, round, folder, feedbackOnly, feedback, feedbackPhotoIds, admin, downloadEnabled, onEdit, notice }: GalleryProps) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -47,7 +48,7 @@ function ReviewGalleryPage({ albumId, round, folder, feedbackOnly, feedback, adm
     setError("");
     try {
       const page = await reviewRequest<ReviewPage>(admin ? "adminPhotos" : "photos",
-        { albumId, round, folder, feedbackOnly, offset }, request.signal);
+        { albumId, round, folder, feedbackOnly, feedbackPhotoIds, offset }, request.signal);
       if (request.signal.aborted) return;
       setPhotos((current) => offset ? [...current, ...page.photos] : page.photos);
       setTotal(page.total);

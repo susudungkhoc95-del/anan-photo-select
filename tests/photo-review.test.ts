@@ -50,7 +50,7 @@ vi.mock("@/lib/supabase", () => ({
   } })
 }));
 
-import { deleteReviewAlbum, exportReviewSheet, getReviewClient, openReviewRound, saveReviewFeedback } from "@/lib/photo-review";
+import { deleteReviewAlbum, exportReviewSheet, getReviewClient, openReviewRound, reviewPhotoPage, saveReviewFeedback } from "@/lib/photo-review";
 import { POST } from "@/app/api/review/route";
 import { GET as downloadPhoto } from "@/app/api/review/download/route";
 import { generateMetadata } from "@/app/review/[albumId]/page";
@@ -128,6 +128,28 @@ describe("photo review notifications", () => {
     expect((await request("submit", { ...payload, revision: "stale" })).status).toBe(409);
     expect(mocks.afterResponse).not.toHaveBeenCalled();
   });
+
+  it("replaces submitted feedback on confirmation, queues a single update and invalidates the old export", async () => {
+    const exported = { ...submitted, spreadsheetId: "old-sheet", exportedAt: submitted.submittedAt };
+    const amendment = { ...payload, amend: true, submissionId: "updated-review", feedback: {}, outcome: "approved" };
+    mocks.requests.push({ data: { payload: exported } }, { data: { payload: exported } });
+    expect((await request("draft", amendment)).status).toBe(409);
+    mocks.rpc.mockResolvedValueOnce({ data: true });
+    const result = await request("submit", amendment);
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ data: { outcome: "approved", feedback: {}, feedbackCount: 0 } });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("amend_current_review_round", {
+      p_album_id: albumId, p_round_id: `${albumId}:0000000001`, p_revision: exported.revision,
+      p_round: expect.objectContaining({
+        submittedAt: expect.any(String), submissionId: amendment.submissionId, spreadsheetId: undefined, exportedAt: undefined
+      })
+    });
+    const updated = mocks.rpc.mock.calls[0][1].p_round;
+    mocks.requests.push({ data: { payload: updated } });
+    expect((await request("submit", amendment)).status).toBe(200);
+    expect(mocks.afterResponse).toHaveBeenCalledOnce();
+    expect(mocks.writes).toHaveLength(0);
+  });
 });
 
 describe("photo review downloads", () => {
@@ -182,6 +204,25 @@ describe("photo review downloads", () => {
 });
 
 describe("photo review rounds", () => {
+  it("rejects a stale amendment if a new review round opened during submission", async () => {
+    mocks.requests.push({ data: { payload: submitted } }, { data: { payload: { ...current, number: 2 } } });
+    mocks.rpc.mockResolvedValueOnce({ data: false });
+    const notify = vi.fn();
+    await expect(saveReviewFeedback({
+      albumId, round: 1, revision: submitted.revision, amend: true,
+      submissionId: "late-amendment", outcome: "changes", feedback
+    }, true, notify)).rejects.toMatchObject({ status: 409, message: expect.stringContaining("Studio đã mở vòng mới") });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("previews the photos selected in the amendment draft", async () => {
+    const other = { ...photo, id: "photo2" };
+    const round = { ...submitted, photos: [photo, other] };
+    mocks.requests.push({ data: { payload: round } }, { data: { payload: round } });
+    const preview = { albumId, round: 1, feedbackOnly: true, feedbackPhotoIds: [other.id, "unknown"] };
+    await expect(reviewPhotoPage(preview, false)).resolves.toEqual({ total: 1, photos: [other] });
+    await expect(reviewPhotoPage(preview, true)).resolves.toEqual({ total: 1, photos: [photo] });
+  });
   it("labels the browser and chat previews with the current round", async () => {
     mocks.requests.push({ data: { number: 2 } });
     const title = "Duyệt ảnh sửa vòng 2 — Album khách";

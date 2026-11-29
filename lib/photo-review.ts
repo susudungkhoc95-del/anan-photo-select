@@ -235,8 +235,11 @@ export async function reviewPhotoPage(payload: Payload, admin: boolean) {
   const round = await getRound(album.id, admin ? payload.round : undefined);
   if (round.number !== payload.round) throw new ReviewError("Studio đã mở vòng mới. Hãy tải lại trang.", 409);
   const folder = typeof payload.folder === "string" ? payload.folder : null;
+  const feedbackPhotoIds = !admin && payload.feedbackOnly && Array.isArray(payload.feedbackPhotoIds)
+    ? new Set(payload.feedbackPhotoIds) : null;
   const photos = round.photos.filter((photo) =>
-    (folder === null || folder === photo.folder) && (!payload.feedbackOnly || hasReviewFeedback(round.feedback[photo.id]))
+    (folder === null || folder === photo.folder) &&
+    (!payload.feedbackOnly || (feedbackPhotoIds?.has(photo.id) ?? hasReviewFeedback(round.feedback[photo.id])))
   );
   const offset = typeof payload.offset === "number" && Number.isSafeInteger(payload.offset) ? Math.max(0, payload.offset) : 0;
   return { photos: photos.slice(offset, offset + PAGE_SIZE), total: photos.length };
@@ -280,15 +283,19 @@ function normalizeFeedback(value: unknown, photos: Photo[], submitting: boolean)
 }
 
 export async function saveReviewFeedback(payload: Payload, submitting: boolean, onChangesSubmitted?: (submission: {
-  album: ReviewAlbum; round: number; feedbackCount: number;
+  album: ReviewAlbum; round: number; feedbackCount: number; amended: boolean;
 }) => void) {
   const album = await getReviewAlbum(payload.albumId);
   const round = await getRound(album.id);
   const submissionId = submitting ? inputText(payload.submissionId, 80) : "";
   if (round.number !== payload.round) throw new ReviewError("Studio đã mở vòng mới. Hãy tải lại trang.", 409);
   if (submissionId && round.submissionId === submissionId) return publicRound(round);
-  if (round.submittedAt || round.revision !== payload.revision) {
+  const amending = submitting && payload.amend === true;
+  if (Boolean(round.submittedAt) !== amending || round.revision !== payload.revision) {
     throw new ReviewError("Phản hồi đã thay đổi ở nơi khác. Hãy tải lại trang để xem bản mới nhất.", 409);
+  }
+  if (amending && round.exportLease && Date.parse(round.exportLease) > Date.now()) {
+    throw new ReviewError("Studio đang xuất Google Sheet. Hãy tải lại trang và thử gửi lại sau.", 409);
   }
   const feedback = normalizeFeedback(payload.feedback, round.photos, submitting);
   const feedbackCount = Object.keys(feedback).length;
@@ -299,14 +306,27 @@ export async function saveReviewFeedback(payload: Payload, submitting: boolean, 
     ...round, feedback, feedbackCount, revision: randomUUID(),
     submittedAt: submitting ? new Date().toISOString() : null,
     outcome: submitting ? (feedbackCount ? "changes" : "approved") : null,
-    submissionId: submissionId || undefined
+    submissionId: submissionId || undefined,
+    ...(amending && { spreadsheetId: undefined, exportedAt: undefined, exportLease: undefined })
   };
-  if (!await updateRound(album.id, round, next)) {
-    const latest = await getRound(album.id, round.number);
+  let updated: boolean;
+  if (amending) {
+    const { data, error } = await getSupabaseServer().rpc("amend_current_review_round", {
+      p_album_id: album.id, p_round_id: roundKey(album.id, round.number),
+      p_revision: round.revision, p_round: next
+    });
+    if (error) throw new Error(error.message);
+    updated = data === true;
+  } else {
+    updated = await updateRound(album.id, round, next);
+  }
+  if (!updated) {
+    const latest = await getRound(album.id);
+    if (latest.number !== round.number) throw new ReviewError("Studio đã mở vòng mới. Hãy tải lại trang.", 409);
     if (submissionId && latest.submissionId === submissionId) return publicRound(latest);
     throw new ReviewError("Phản hồi đã thay đổi ở nơi khác. Hãy tải lại trang để xem bản mới nhất.", 409);
   }
-  if (next.outcome === "changes") onChangesSubmitted?.({ album, round: next.number, feedbackCount });
+  if (amending || next.outcome === "changes") onChangesSubmitted?.({ album, round: next.number, feedbackCount, amended: amending });
   return publicRound(next);
 }
 

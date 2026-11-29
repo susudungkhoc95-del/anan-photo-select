@@ -9,7 +9,7 @@ import {
 } from "@/lib/photo-review-types";
 
 type ReviewData = { album: ReviewAlbum; round: ReviewRound };
-type LocalDraft = { revision: string; feedback: ReviewFeedback };
+type LocalDraft = { revision: string; feedback: ReviewFeedback; amendment?: boolean };
 
 export default function PhotoReviewClient({ albumId }: { albumId: string }) {
   const [data, setData] = useState<ReviewData | null>(null);
@@ -40,8 +40,9 @@ function writeLocalDraft(key: string, value: LocalDraft | null) {
   try {
     if (value) localStorage.setItem(key, JSON.stringify(value));
     else localStorage.removeItem(key);
+    return true;
   } catch {
-    // The server still saves drafts if browser storage is unavailable.
+    return false;
   }
 }
 
@@ -51,6 +52,7 @@ function ClientRound({ album, initialRound }: { album: ReviewAlbum; initialRound
   const [feedback, setFeedback] = useState(initialRound.feedback);
   const [folder, setFolder] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState(false);
+  const [amending, setAmending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -89,12 +91,13 @@ function ClientRound({ album, initialRound }: { album: ReviewAlbum; initialRound
   }, [album.id]);
 
   useEffect(() => {
-    if (initialRound.submittedAt) {
+    const saved = readLocalDraft(key);
+    if (!saved?.feedback) return;
+    if (Boolean(initialRound.submittedAt) !== Boolean(saved.amendment)) {
       writeLocalDraft(key, null);
       return;
     }
-    const saved = readLocalDraft(key);
-    if (!saved?.feedback) return;
+    setAmending(Boolean(saved.amendment));
     if (saved.revision === initialRound.revision) {
       pending.current = saved.feedback;
       setFeedback(saved.feedback);
@@ -105,10 +108,11 @@ function ClientRound({ album, initialRound }: { album: ReviewAlbum; initialRound
 
   function queue(next: ReviewFeedback) {
     pending.current = next;
-    writeLocalDraft(key, { revision: revision.current, feedback: next });
+    submissionId.current = "";
+    const stored = writeLocalDraft(key, { revision: revision.current, feedback: next, amendment: amending });
     setFeedback(next);
     if (!conflict) {
-      setStatus("Đang lưu nháp…");
+      setStatus(!amending ? "Đang lưu nháp…" : stored ? "Đã lưu nháp trên thiết bị này." : "Hãy gửi bản cập nhật trước khi đóng trang.");
       setError("");
     }
   }
@@ -162,16 +166,33 @@ function ClientRound({ album, initialRound }: { album: ReviewAlbum; initialRound
 
   const count = Object.values(feedback).filter(hasReviewFeedback).length;
   const incomplete = Object.values(feedback).some((item) => item.regions.some((region) => !region.note.trim()));
-  const locked = Boolean(round.submittedAt);
+  const locked = Boolean(round.submittedAt) && !amending;
   const editable = !locked && !reviewing && !busy && !recovery;
+  const canSubmit = amending ? pending.current !== null : count > 0;
   const saveError = error && <div className="review-error" role="alert">
     <p>{error}</p>
     {conflict ? <button className="secondary" type="button" onClick={() => location.reload()}>Tải lại trang</button>
-      : pending.current && <button className="secondary" type="button" onClick={() => { setError(""); void flush(); }}>Thử lưu lại</button>}
+      : pending.current && !amending && <button className="secondary" type="button" onClick={() => { setError(""); void flush(); }}>Thử lưu lại</button>}
   </div>;
 
+  function cancelAmendment() {
+    pending.current = null;
+    submissionId.current = "";
+    writeLocalDraft(key, null);
+    if (conflict) {
+      location.reload();
+      return;
+    }
+    setFeedback(round.feedback);
+    setAmending(false);
+    setReviewing(false);
+    setRecovery(null);
+    setError("");
+    setStatus("");
+  }
+
   async function prepare() {
-    if (!count || conflict) return;
+    if (!canSubmit || conflict) return;
     if (incomplete) {
       setError("Hãy điền ghi chú cho tất cả vùng đã khoanh trước khi gửi.");
       window.scrollTo(0, 0);
@@ -179,7 +200,7 @@ function ClientRound({ album, initialRound }: { album: ReviewAlbum; initialRound
     }
     setError("");
     setBusy(true);
-    if (await flush()) setReviewing(true);
+    if (amending || await flush()) setReviewing(true);
     setBusy(false);
   }
 
@@ -190,11 +211,14 @@ function ClientRound({ album, initialRound }: { album: ReviewAlbum; initialRound
     try {
       const saved = await reviewRequest<ReviewRound>("submit", {
         albumId: album.id, round: number, revision: revision.current, feedback,
-        submissionId: submissionId.current, outcome: "changes"
+        submissionId: submissionId.current, outcome: count ? "changes" : "approved", amend: amending
       });
       revision.current = saved.revision;
+      pending.current = null;
+      submissionId.current = "";
       setRound(saved);
       setFeedback(saved.feedback);
+      setAmending(false);
       setReviewing(false);
       window.scrollTo(0, 0);
       writeLocalDraft(key, null);
@@ -232,8 +256,15 @@ function ClientRound({ album, initialRound }: { album: ReviewAlbum; initialRound
           {!locked && !reviewing && <p className="hint">Mở ảnh để khoanh vùng hoặc ghi chú chỉnh sửa.</p>}
         </div>
       </div>
-      {locked && <p className="success-banner" role="status">{round.outcome === "approved"
-        ? "Bạn đã duyệt bộ ảnh này." : `Studio đã nhận phản hồi cho ${round.feedbackCount} ảnh.`}</p>}
+      {locked && <>
+        <p className="success-banner" role="status">{round.outcome === "approved"
+          ? "Bạn đã duyệt bộ ảnh này." : `Studio đã nhận phản hồi cho ${round.feedbackCount} ảnh.`}</p>
+        <button type="button" className="secondary" onClick={() => setAmending(true)}>Chỉnh sửa phản hồi đã gửi</button>
+      </>}
+      {amending && !reviewing && <div className="review-actions">
+        <p className="hint">Studio sẽ nhận nội dung mới sau khi bạn xác nhận gửi.</p>
+        <button type="button" className="secondary" disabled={busy} onClick={cancelAmendment}>Hủy chỉnh sửa</button>
+      </div>}
       {recovery && <div className="review-error" role="alert">
         <p>Thiết bị này còn một bản nháp. Bạn muốn tiếp tục với bản nào?</p>
         <div className="review-actions">
@@ -245,10 +276,12 @@ function ClientRound({ album, initialRound }: { album: ReviewAlbum; initialRound
       {status && <p className="hint" role="status">{status}</p>}
       {reviewing && <div className="review-confirm panel">
         <h2 ref={reviewHeading} tabIndex={-1}>Xem lại chỉnh sửa</h2>
-        <p>Studio sẽ nhận góp ý cho {count} ảnh ở vòng này.</p>
+        <p>{count ? `Studio sẽ nhận góp ý cho ${count} ảnh ở vòng này.`
+          : "Studio sẽ nhận xác nhận bạn đã duyệt bộ ảnh và bỏ các góp ý đã gửi trước đó."}</p>
       </div>}
       {(!reviewing || count > 0) && <PhotoReviewGallery albumId={album.id} round={number}
         folder={reviewing ? null : folder} feedbackOnly={reviewing} feedback={feedback}
+        feedbackPhotoIds={reviewing && amending ? Object.keys(feedback).filter((id) => hasReviewFeedback(feedback[id])) : undefined}
         onEdit={editable ? edit : undefined} notice={saveError} downloadEnabled={downloadEnabled} />}
     </section>
     {!locked && <div className="review-submit-bar">
@@ -256,13 +289,14 @@ function ClientRound({ album, initialRound }: { album: ReviewAlbum; initialRound
         {reviewing
           ? <button type="button" className="secondary" disabled={busy}
               onClick={() => { setReviewing(false); setError(""); }}>Về album</button>
-          : <span className="counter" id="review-submit-summary">{count ? `${count} ảnh cần sửa` : "Thêm ghi chú để gửi"}</span>}
+          : <span className="counter" id="review-submit-summary">{count ? `${count} ảnh cần sửa`
+            : amending ? "0 ảnh cần sửa" : "Thêm ghi chú để gửi"}</span>}
         {reviewing
           ? <button type="button" disabled={busy || conflict} onClick={() => void submit()}>
-              <Send size={16} aria-hidden="true" /> {busy ? "Đang gửi…" : "Xác nhận gửi"}
+              <Send size={16} aria-hidden="true" /> {busy ? "Đang gửi…" : amending ? "Xác nhận gửi bản cập nhật" : "Xác nhận gửi"}
             </button>
-          : <button type="button" disabled={!editable || conflict || !count} aria-describedby="review-submit-summary"
-              onClick={() => void prepare()}><Send size={16} aria-hidden="true" /> Gửi chỉnh sửa</button>}
+          : <button type="button" disabled={!editable || conflict || !canSubmit} aria-describedby="review-submit-summary"
+              onClick={() => void prepare()}><Send size={16} aria-hidden="true" /> {amending ? "Gửi bản cập nhật" : "Gửi chỉnh sửa"}</button>}
       </div>
     </div>}
   </main>;

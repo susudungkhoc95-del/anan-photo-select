@@ -96,14 +96,14 @@ export async function sendTelegramMessage(text: string, options: { chatId?: stri
   return { sent: true as const, sentTo: sentCount, totalRecipients: chatIds.length };
 }
 
-export function sendReviewSubmissionTelegram({ album, round, feedbackCount }: {
-  album: { id: string; title: string }; round: number; feedbackCount: number;
+export function sendReviewSubmissionTelegram({ album, round, feedbackCount, amended }: {
+  album: { id: string; title: string }; round: number; feedbackCount: number; amended: boolean;
 }) {
   const title = clip(album.title, 150).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const url = new URL("/review", process.env.NEXT_PUBLIC_APP_URL || "https://ananstudio.vercel.app");
   url.search = new URLSearchParams({ album: album.id, round: String(round) }).toString();
   const text = [
-    "📸 <b>DP Review · Khách đã gửi chỉnh sửa</b>",
+    amended ? "📸 <b>DP Review · Khách đã cập nhật phản hồi</b>" : "📸 <b>DP Review · Khách đã gửi chỉnh sửa</b>",
     "",
     `<b>Album</b> ${title}`,
     `<b>Vòng duyệt</b> ${round}`,
