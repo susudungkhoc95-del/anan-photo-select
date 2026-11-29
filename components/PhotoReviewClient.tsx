@@ -165,7 +165,6 @@ function ClientRound({ album, initialRound }: { album: ReviewAlbum; initialRound
   }, [reviewing]);
 
   const count = Object.values(feedback).filter(hasReviewFeedback).length;
-  const incomplete = Object.values(feedback).some((item) => item.regions.some((region) => !region.note.trim()));
   const locked = Boolean(round.submittedAt) && !amending;
   const editable = !locked && !reviewing && !busy && !recovery;
   const canSubmit = amending ? pending.current !== null : count > 0;
@@ -193,11 +192,6 @@ function ClientRound({ album, initialRound }: { album: ReviewAlbum; initialRound
 
   async function prepare() {
     if (!canSubmit || conflict) return;
-    if (incomplete) {
-      setError("Hãy điền ghi chú cho tất cả vùng đã khoanh trước khi gửi.");
-      window.scrollTo(0, 0);
-      return;
-    }
     setError("");
     setBusy(true);
     if (amending || await flush()) setReviewing(true);
@@ -290,7 +284,7 @@ function ClientRound({ album, initialRound }: { album: ReviewAlbum; initialRound
           ? <button type="button" className="secondary" disabled={busy}
               onClick={() => { setReviewing(false); setError(""); }}>Về album</button>
           : <span className="counter" id="review-submit-summary">{count ? `${count} ảnh cần sửa`
-            : amending ? "0 ảnh cần sửa" : "Thêm ghi chú để gửi"}</span>}
+            : amending ? "0 ảnh cần sửa" : "Khoanh vùng hoặc thêm ghi chú để gửi"}</span>}
         {reviewing
           ? <button type="button" disabled={busy || conflict} onClick={() => void submit()}>
               <Send size={16} aria-hidden="true" /> {busy ? "Đang gửi…" : amending ? "Xác nhận gửi bản cập nhật" : "Xác nhận gửi"}

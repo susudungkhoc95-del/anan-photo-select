@@ -253,7 +253,7 @@ export async function assertReviewPhoto(albumId: string, roundNumber: number, ph
   return photo;
 }
 
-function normalizeFeedback(value: unknown, photos: Photo[], submitting: boolean): ReviewFeedback {
+function normalizeFeedback(value: unknown, photos: Photo[]): ReviewFeedback {
   const validPhotos = new Set(photos.map((photo) => photo.id));
   const feedback: ReviewFeedback = {};
   for (const [id, raw] of Object.entries(object(value))) {
@@ -272,9 +272,7 @@ function normalizeFeedback(value: unknown, photos: Photo[], submitting: boolean)
         throw new ReviewError("Vị trí hoặc số vùng khoanh không hợp lệ.");
       }
       numbers.add(number);
-      const message = inputText(note, REVIEW_NOTE_LIMIT);
-      if (submitting && !message) throw new ReviewError("Hãy điền ghi chú cho tất cả vùng đã khoanh.");
-      return { x, y, width, height, number, note: message };
+      return { x, y, width, height, number, note: inputText(note, REVIEW_NOTE_LIMIT) };
     });
     const entry = { note: inputText(item.note, REVIEW_NOTE_LIMIT), regions };
     if (hasReviewFeedback(entry)) feedback[id] = entry;
@@ -297,7 +295,7 @@ export async function saveReviewFeedback(payload: Payload, submitting: boolean, 
   if (amending && round.exportLease && Date.parse(round.exportLease) > Date.now()) {
     throw new ReviewError("Studio đang xuất Google Sheet. Hãy tải lại trang và thử gửi lại sau.", 409);
   }
-  const feedback = normalizeFeedback(payload.feedback, round.photos, submitting);
+  const feedback = normalizeFeedback(payload.feedback, round.photos);
   const feedbackCount = Object.keys(feedback).length;
   if (submitting && (payload.outcome !== (feedbackCount ? "changes" : "approved") || !submissionId)) {
     throw new ReviewError("Hãy xác nhận lại kết quả duyệt.");

@@ -281,12 +281,12 @@ function AdminReviews({ onExpired, initialAlbumId, initialRound }: ReviewDestina
           <p className="hint">Để xem lại đúng phiên bản ảnh cũ, hãy dùng thư mục mới cho vòng này và giữ các file Drive của vòng trước.</p>
           <button type="submit" disabled={Boolean(busy)}>Bắt đầu vòng {activeRound.number + 1}</button>
         </form>}
-        <div className="review-actions review-admin-photo-filters" role="group" aria-label="Lọc ảnh theo ghi chú">
+        <div className="review-actions review-admin-photo-filters" role="group" aria-label="Lọc ảnh theo góp ý">
           <button type="button" className="secondary" aria-pressed={!feedbackOnly}
             onClick={() => setFeedbackOnly(false)}>Tất cả ảnh</button>
           <button type="button" className="secondary" aria-pressed={feedbackOnly}
             onClick={() => setFeedbackOnly(true)}>
-            <MessageSquare size={16} aria-hidden="true" /> Ảnh có ghi chú
+            <MessageSquare size={16} aria-hidden="true" /> Ảnh có góp ý
             {folder === null ? ` (${activeRound.feedbackCount})` : ""}
           </button>
         </div>

@@ -129,6 +129,20 @@ describe("photo review notifications", () => {
     expect(mocks.afterResponse).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])("submits a marked region without any notes (amend=%s)", async (amend) => {
+    mocks.requests.push({ data: { payload: amend ? submitted : current } });
+    if (amend) mocks.rpc.mockResolvedValueOnce({ data: true });
+    else mocks.requests.push({ data: [{ record_id: "round-1" }] });
+    const response = await request("submit", {
+      ...payload, amend, feedback: { photo1: { note: "", regions: [{ ...region, note: " " }] } }
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      data: { outcome: "changes", feedbackCount: 1, feedback: { photo1: { note: "", regions: [{ ...region, note: "" }] } } }
+    });
+    expect(mocks.afterResponse).toHaveBeenCalledOnce();
+  });
+
   it("replaces submitted feedback on confirmation, queues a single update and invalidates the old export", async () => {
     const exported = { ...submitted, spreadsheetId: "old-sheet", exportedAt: submitted.submittedAt };
     const amendment = { ...payload, amend: true, submissionId: "updated-review", feedback: {}, outcome: "approved" };
@@ -258,19 +272,21 @@ describe("photo review rounds", () => {
     expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("delete_review_album", { p_album_id: albumId });
   });
 
-  it("rejects stale edits and requires text for every region before accepting a submission", async () => {
+  it("rejects stale edits and regions outside the photo", async () => {
     mocks.requests.push({ data: { payload: current } }, { data: { payload: current } });
     await expect(saveReviewFeedback({ albumId, round: 1, revision: "stale", feedback }, false))
       .rejects.toMatchObject({ status: 409 });
     await expect(saveReviewFeedback({
       albumId, round: 1, revision: "current", submissionId: "send-1", outcome: "changes",
-      feedback: { photo1: { note: "", regions: [{ ...region, note: " " }] } }
-    }, true)).rejects.toThrow("Hãy điền ghi chú");
+      feedback: { photo1: { note: "", regions: [{ ...region, width: 1, note: "" }] } }
+    }, true)).rejects.toThrow("Vị trí hoặc số vùng khoanh không hợp lệ");
     expect(mocks.writes).toHaveLength(0);
   });
 
   it("keeps region numbers and writes the customer's text as raw Sheet values", async () => {
-    const keyed = { ...submitted, feedback: { photo1: { note: "=ghi chú gốc", regions: [region] } } };
+    const keyed = { ...submitted, feedback: {
+      photo1: { note: "=ghi chú gốc", regions: [region, { ...region, number: 3, note: "" }] }
+    } };
     mocks.readRecord.mockImplementation((collection: string) => collection.endsWith("_albums") ? album : keyed);
     mocks.requests.push(...Array.from({ length: 3 }, () => ({ data: ["updated"] })));
     await expect(exportReviewSheet({ albumId, round: 1 })).resolves.toEqual({
@@ -280,7 +296,8 @@ describe("photo review rounds", () => {
       valueInputOption: "RAW", requestBody: { values: [
         ["Tên file", "Thư mục", "Vùng", "Ghi chú của khách"],
         ["ANAN-01.jpg", "ANH SUA", "Cả ảnh", "=ghi chú gốc"],
-        ["ANAN-01.jpg", "ANH SUA", 2, "Chỉnh sáng"]
+        ["ANAN-01.jpg", "ANH SUA", 2, "Chỉnh sáng"],
+        ["ANAN-01.jpg", "ANH SUA", 3, ""]
       ] }
     }));
   });

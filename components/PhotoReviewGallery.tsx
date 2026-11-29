@@ -81,7 +81,7 @@ function ReviewGalleryPage({ albumId, round, folder, feedbackOnly, feedback, fee
         const count = hasReviewFeedback(item) ? item.regions.length + Number(Boolean(item.note.trim())) : 0;
         return <div className="review-photo-item" key={photo.id}>
           <button type="button" className="secondary photo review-photo-tile"
-            aria-label={`Mở ${photo.name}${count ? `, ${count} ghi chú` : ""}`} onClick={() => setActiveIndex(index)}>
+            aria-label={`Mở ${photo.name}${count ? `, ${count} góp ý` : ""}`} onClick={() => setActiveIndex(index)}>
             <ReviewImage albumId={albumId} round={round} photo={photo} admin={admin} />
             <span className="caption">{photo.name}</span>
             {count > 0 && <span className="review-note-count"><MessageSquare size={14} aria-hidden="true" />{count}</span>}
@@ -96,7 +96,7 @@ function ReviewGalleryPage({ albumId, round, folder, feedbackOnly, feedback, fee
     {loading && <p className="hint" role="status">Đang tải ảnh…</p>}
     {error && <div className="review-error" role="alert">{error} <button type="button" className="secondary"
       onClick={() => void load(photos.length)}>Thử lại</button></div>}
-    {!loading && !error && !photos.length && <p className="empty">{feedbackOnly ? "Không có ảnh nào có ghi chú." : "Thư mục này chưa có ảnh."}</p>}
+    {!loading && !error && !photos.length && <p className="empty">{feedbackOnly ? "Không có ảnh nào có góp ý." : "Thư mục này chưa có ảnh."}</p>}
     {!loading && !error && photos.length < total && <div className="load-more-action">
       <button className="secondary" type="button" onClick={() => void load(photos.length)}>Tải thêm ảnh</button>
     </div>}
@@ -340,7 +340,7 @@ function RegionEditor({ albumId, round, photo, admin, feedback = emptyFeedback, 
                     className={selected === region.number ? "review-region active" : "review-region"}>
                     <button type="button" className="secondary review-region-number" disabled={drawing}
                       style={regionNumberStyle(region, view, layout)}
-                      aria-label={`Xem ghi chú vùng ${region.number}`}
+                      aria-label={`Xem vùng ${region.number}`}
                       onClick={() => {
                         setSelected(region.number);
                         const note = noteElements.current.get(region.number);
@@ -372,7 +372,8 @@ function RegionEditor({ albumId, round, photo, admin, feedback = emptyFeedback, 
                 if (selected === region.number) setSelected(null);
               }}><Trash2 size={14} aria-hidden="true" /></button>}
           </div>
-          {onEdit ? <textarea rows={2} maxLength={REVIEW_NOTE_LIMIT} aria-label={`Ghi chú vùng ${region.number}`}
+          {onEdit ? <textarea rows={2} maxLength={REVIEW_NOTE_LIMIT} aria-label={`Ghi chú vùng ${region.number} (tùy chọn)`}
+            placeholder="Ghi chú (tùy chọn)"
             ref={(element) => { if (element) noteElements.current.set(region.number, element); else noteElements.current.delete(region.number); }}
             value={region.note}
             onFocus={() => setSelected(region.number)}
@@ -380,9 +381,9 @@ function RegionEditor({ albumId, round, photo, admin, feedback = emptyFeedback, 
               ...feedback, regions: feedback.regions.map((item) =>
                 item.number === region.number ? { ...item, note: event.target.value } : item)
             })} />
-            : <p ref={(element) => { if (element) noteElements.current.set(region.number, element); else noteElements.current.delete(region.number); }}>{region.note}</p>}
+            : <p ref={(element) => { if (element) noteElements.current.set(region.number, element); else noteElements.current.delete(region.number); }}>{region.note || "Chỉ khoanh vùng"}</p>}
         </div>)}
-        {!onEdit && !hasReviewFeedback(feedback) && <p className="hint">Ảnh này chưa có ghi chú.</p>}
+        {!onEdit && !hasReviewFeedback(feedback) && <p className="hint">Ảnh này chưa có góp ý.</p>}
       </aside>
     </div>
   </>;
