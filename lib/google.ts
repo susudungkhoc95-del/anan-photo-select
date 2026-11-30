@@ -506,6 +506,19 @@ export async function getPhotoThumbnail(albumId: string, photoId: string) {
   return getDrivePhotoContent(id);
 }
 
+export async function getPhotoDownload(albumId: string, photoId: string) {
+  const album = await loadAlbum(clean(albumId, 80));
+  const id = clean(photoId, 120).replace(/[^a-zA-Z0-9_-]/g, "");
+  const photo = id ? (await allPhotos(album)).find((item) => item.id === id) : undefined;
+  if (!photo) throw new Error("Không tìm thấy ảnh trong album.");
+  const { drive } = getGoogleApi();
+  const file = await drive.files.get(
+    { fileId: id, alt: "media", supportsAllDrives: true },
+    { responseType: "stream" }
+  );
+  return { body: file.data, name: photo.name };
+}
+
 export async function getDrivePhotoContent(id: string, width = 900) {
   const { drive } = getGoogleApi();
   const meta = await drive.files.get({

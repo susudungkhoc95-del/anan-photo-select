@@ -829,7 +829,7 @@ function Zoom({ albumId, photo, previousPhoto, nextPhoto, prefetchPhotos, select
   }, [nextPhoto?.id, prefetchKey]);
 
   return <div className="zoom-backdrop zoom-modal">
-    <div className="zoom-top"><span>{stripExt(photo.name)}</span><div><a className="icon-button" href={photo.downloadUrl} target="_blank" aria-label="Tải ảnh gốc"><Download size={19} /></a><button className="icon-button" onClick={onClose} aria-label="Đóng"><X /></button></div></div>
+    <div className="zoom-top"><span>{stripExt(photo.name)}</span><div><a className="icon-button" href={`/api/client/download?${new URLSearchParams({ albumId, photoId: photo.id })}`} aria-label="Tải ảnh gốc"><Download size={19} /></a><button className="icon-button" onClick={onClose} aria-label="Đóng"><X /></button></div></div>
     <div className="zoom-stage" ref={stageRef}>
       <button className="zoom-nav zoom-prev prev" onClick={onPrev} aria-label="Ảnh trước"><ChevronLeft size={27} /></button>
       <DrivePhoto key={photo.id} albumId={albumId} photo={photo} zoom />
