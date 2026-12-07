@@ -1,6 +1,6 @@
 "use client";
 
-import { Copy, Download, ExternalLink, FileSpreadsheet, KeyRound, LogOut, MessageSquare, RefreshCw, Trash2 } from "lucide-react";
+import { Copy, Download, ExternalLink, FileSpreadsheet, Globe, KeyRound, LogOut, MessageSquare, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import AdminTabs from "@/components/AdminTabs";
 import EnvironmentSwitcher from "@/components/EnvironmentSwitcher";
@@ -240,6 +240,9 @@ function AdminReviews({ onExpired, initialAlbumId, initialRound }: ReviewDestina
             }}><Copy size={18} aria-hidden="true" /></button>
             <a href={clientPath} className="icon-button" target="_blank" rel="noreferrer"
               aria-label="Mở trang khách" title="Mở trang khách"><ExternalLink size={18} aria-hidden="true" /></a>
+            <a href={`/review?${new URLSearchParams({ album: selected.album.id, round: String(activeRound.number) })}`}
+              className="icon-button" target="_blank" rel="noreferrer" aria-label="Mở bằng trình duyệt"
+              title="Mở bằng trình duyệt"><Globe size={18} aria-hidden="true" /></a>
             <button type="button" className="secondary icon-button" disabled={Boolean(busy)}
               aria-label="Cho phép khách tải ảnh" aria-pressed={selected.album.downloadEnabled === true}
               title={selected.album.downloadEnabled ? "Tắt tải ảnh" : "Bật tải ảnh"} onClick={() => void toggleDownload()}>
