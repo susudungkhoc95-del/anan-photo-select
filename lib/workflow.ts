@@ -2,8 +2,8 @@ import { createHash, randomUUID } from "crypto";
 import { albumSpreadsheetUrl, archiveAlbum, getGoogleApi, getWorkflowWorkspaceId, listAlbums, quoteSheet } from "@/lib/google";
 import type { Album, Selection, WorkflowActivity, WorkflowBoard, WorkflowCard, WorkflowCardLabel, WorkflowLabel, WorkflowLink, WorkflowList } from "@/lib/types";
 import { readAppRecords, removeAppRecord, saveAppRecord } from "@/lib/supabase";
-import { compareWorkflowDoneCards, workflowAge, workflowCardMatches } from "@/lib/workflow-utils";
-import { sendWorkflowAgeTelegram, sendWorkflowMoveTelegram, sendWorkflowReturnDateTelegram } from "@/lib/telegram";
+import { compareWorkflowDoneCards, workflowCardMatches } from "@/lib/workflow-utils";
+import { sendWorkflowMoveTelegram, sendWorkflowReturnDateTelegram } from "@/lib/telegram";
 
 const TABS = {
   lists: "WorkflowLists",
@@ -800,27 +800,6 @@ export async function createOrUpdateCardFromSelection(album: Album, selection: S
       await clearRecord(TABS.cards, card.id, workspaceId);
       throw error;
     }
-  });
-}
-
-export async function notifyWorkflowAgeSeven() {
-  const workspaceId = getWorkflowWorkspaceId("dp");
-  return serialise(workspaceId, async () => {
-    await ensureDefaultLists(workspaceId);
-    const board = await readBoard(workspaceId);
-    let sent = 0;
-    for (const card of board.cards) {
-      const list = board.lists.find((item) => item.id === card.listId);
-      if (!list || list.systemKey === "WAITING_SELECTION" || list.systemKey === "DONE") continue;
-      const age = workflowAge(card, list);
-      if (age.days < 7) continue;
-      if (board.activities.some((item) => item.cardId === card.id && item.activityType === "WORKFLOW_AGE_7_TELEGRAM")) continue;
-      const result = await sendWorkflowAgeTelegram({ title: card.title, days: age.days, listName: list.name });
-      if (!result.sent) continue;
-      await appendActivity(workspaceId, card.id, "WORKFLOW_AGE_7_TELEGRAM", `Đã gửi Telegram nhắc thẻ đến Ngày 7 (hiện Ngày ${age.days}).`, "manual");
-      sent += 1;
-    }
-    return { checked: board.cards.length, sent };
   });
 }
 

@@ -8,7 +8,7 @@ vi.mock("@/lib/google", () => ({
   quoteSheet: (title: string) => `'${title}'`,
   albumSpreadsheetUrl: vi.fn(), archiveAlbum: vi.fn(), listAlbums: vi.fn()
 }));
-vi.mock("@/lib/telegram", () => ({ sendWorkflowAgeTelegram: vi.fn(), sendWorkflowMoveTelegram: vi.fn(), sendWorkflowReturnDateTelegram: vi.fn() }));
+vi.mock("@/lib/telegram", () => ({ sendWorkflowMoveTelegram: vi.fn(), sendWorkflowReturnDateTelegram: vi.fn() }));
 import { getClassifierSheet } from "@/lib/workflow";
 
 beforeEach(() => {
