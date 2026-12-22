@@ -7,6 +7,7 @@ import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, PointerSensor, u
 import { SortableContext, arrayMove, horizontalListSortingStrategy, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { CalendarClock, ChevronDown, Copy, ExternalLink, FolderSync, History, MoreVertical, Plus, Search, Settings, Trash2, X } from "lucide-react";
+import { applyWorkflowPlacement, resolveWorkflowMove } from "@/lib/workflow-move";
 import { rpc } from "@/components/App";
 import QuickLinks from "@/components/QuickLinks";
 import PhotoClassifier from "@/components/PhotoClassifier";
@@ -91,7 +92,8 @@ export default function WorkflowView({ scope = "dp" }: { scope?: WorkflowScope }
   // A board refresh can finish while a drag mutation is still being written.
   // Keep the optimistic destination until that mutation has been confirmed;
   // otherwise a stale response briefly puts the card back in its old list.
-  const pendingCardMovesRef = useRef(new Map<string, WorkflowCard>());
+  const pendingCardMovesRef = useRef(new Set<string>());
+  const moveRevision = useRef(0);
   const pendingCardLabelsRef = useRef(new Map<string, string[]>());
   const pendingCardEditsRef = useRef(new Map<string, PendingCardEdit>());
   const dragOriginRef = useRef<{ cardId: string; sourceListId: string; board: WorkflowBoard } | null>(null);
@@ -114,6 +116,8 @@ export default function WorkflowView({ scope = "dp" }: { scope?: WorkflowScope }
   }
 
   const load = useCallback(async (silent = false) => {
+    if (pendingCardMovesRef.current.size) return;
+    const revision = moveRevision.current;
     if (refreshingRef.current) {
       refreshPendingRef.current = true;
       return;
@@ -121,27 +125,17 @@ export default function WorkflowView({ scope = "dp" }: { scope?: WorkflowScope }
     refreshingRef.current = true;
     try {
       const nextBoard = await rpc<WorkflowBoard>("getWorkflowBoard", { scope });
+      if (revision !== moveRevision.current) return;
       // Keep cards that were added optimistically visible while a background
       // write is still in flight (a periodic refresh can happen meanwhile).
       const pendingCards = [...pendingCardsRef.current.values()];
       const serverCardIds = new Set(nextBoard.cards.map((card) => card.id));
-      const pendingMoves = pendingCardMovesRef.current;
-      for (const [cardId, pendingCard] of pendingMoves) {
-        const serverCard = nextBoard.cards.find((card) => card.id === cardId);
-        // A background refresh may have started before the drag request was
-        // written. Keep the optimistic order until the server confirms both
-        // the target list and the generated order key.
-        if (serverCard?.listId === pendingCard.listId && serverCard.orderKey === pendingCard.orderKey) pendingMoves.delete(cardId);
-      }
       const pendingLabels = [...pendingCardLabelsRef.current.entries()];
       const pendingLabelCardIds = new Set(pendingCardLabelsRef.current.keys());
       const pendingCardEdits = pendingCardEditsRef.current;
       const mergedBoard = pendingCards.length
         ? { ...nextBoard, cards: [...nextBoard.cards, ...pendingCards.filter((card) => !serverCardIds.has(card.id))] }
         : { ...nextBoard };
-      if (pendingMoves.size) {
-        mergedBoard.cards = mergedBoard.cards.map((card) => pendingMoves.get(card.id) || card);
-      }
       if (pendingCardEdits.size) {
         mergedBoard.cards = mergedBoard.cards.map((card) => {
           const edit = pendingCardEdits.get(card.id);
@@ -184,9 +178,12 @@ export default function WorkflowView({ scope = "dp" }: { scope?: WorkflowScope }
       }
     };
     window.addEventListener("visibilitychange", refreshWhenVisible);
+    const refreshOnline = () => { void load(true); };
+    window.addEventListener("online", refreshOnline);
     window.addEventListener("focus", refreshWhenVisible);
     return () => {
       window.removeEventListener("visibilitychange", refreshWhenVisible);
+      window.removeEventListener("online", refreshOnline);
       window.removeEventListener("focus", refreshWhenVisible);
     };
   }, [auth, load]);
@@ -212,20 +209,10 @@ export default function WorkflowView({ scope = "dp" }: { scope?: WorkflowScope }
       // SHOW has its own cards and lists, but it can still use the studio's
       // read-only Drive shortcuts below the topbar.
       void scopedRpc<StudioSettings>("getSettings").then((settings) => setQuickLinks(settings.quickLinks || [])).catch(() => {});
-      scopedRpc<WorkflowBoard>("getWorkflowBoard").then((nextBoard) => {
-        if (!active) return;
-        // The initial request can race with a drag started from a cached board,
-        // so apply the same pending-mutation merge used by background refreshes.
-        const mergedBoard = pendingCardMovesRef.current.size
-          ? { ...nextBoard, cards: nextBoard.cards.map((card) => pendingCardMovesRef.current.get(card.id) || card) }
-          : nextBoard;
-        cacheBoard(mergedBoard, scope);
-        setBoard(mergedBoard);
-        setArchiveRevision((revision) => revision + 1);
-      }).catch((error) => { if (active) notify((error as Error).message); });
+      void load();
     }).catch(() => { if (active) setAuth("no"); });
     return () => { active = false; };
-  }, [scope]);
+  }, [scope, load]);
 
   const archiveListId = board?.doneHasMore ? board.lists.find((list) => list.systemKey === "DONE")?.id : undefined;
   const archive = doneArchive?.scope === scope && doneArchive.listId === archiveListId ? doneArchive : null;
@@ -279,9 +266,12 @@ export default function WorkflowView({ scope = "dp" }: { scope?: WorkflowScope }
 
   const loadMoreDone = useCallback(async () => {
     if (queryRef.current.trim() || doneLoadingRef.current || !board?.doneHasMore || board.doneNextOffset === undefined) return;
+    if (pendingCardMovesRef.current.size) return;
+    const revision = moveRevision.current;
     doneLoadingRef.current = true;
     try {
       const nextPage = await scopedRpc<WorkflowBoard>("getWorkflowBoard", { doneOffset: board.doneNextOffset });
+      if (revision !== moveRevision.current) return;
       setBoard((current) => {
         if (!current || current.doneNextOffset !== board.doneNextOffset) return current;
         const existingIds = new Set(current.cards.map((card) => card.id));
@@ -368,51 +358,40 @@ export default function WorkflowView({ scope = "dp" }: { scope?: WorkflowScope }
     const targetList = currentBoard.lists.find((list) => list.id === targetListId);
     const enteringDone = sourceListId !== targetListId && targetList?.systemKey === "DONE";
     const effectiveDropPosition = enteringDone ? "top" as const : dropPosition;
-    const sourceCards = currentBoard.cards.filter((item) => item.listId === sourceListId);
-    const targetCards = sourceListId === targetListId ? sourceCards : currentBoard.cards.filter((item) => item.listId === targetListId);
-    const sourceIndex = sourceCards.findIndex((item) => item.id === cardId);
-    if (sourceIndex < 0) return;
+    if (pendingCardMovesRef.current.has(cardId) || pendingCardsRef.current.has(cardId)) return;
+    if (sourceListId === targetListId && (targetList?.systemKey === "DONE" || !beforeCardId || beforeCardId === cardId)) return;
 
-    let cards: WorkflowCard[];
-    if (sourceListId === targetListId) {
-      if (!beforeCardId || beforeCardId === cardId) return;
-      const targetIndex = sourceCards.findIndex((item) => item.id === beforeCardId);
-      if (targetIndex < 0 || targetIndex === sourceIndex) return;
-      cards = [...currentBoard.cards.filter((item) => item.listId !== sourceListId), ...arrayMove(sourceCards, sourceIndex, targetIndex)];
-    } else {
-      const nextSourceCards = sourceCards.filter((item) => item.id !== cardId);
-      const nextTargetCards = targetCards.filter((item) => item.id !== cardId);
-      const insertAt = effectiveDropPosition === "bottom" ? nextTargetCards.length : effectiveDropPosition === "before" && beforeCardId ? Math.max(0, nextTargetCards.findIndex((item) => item.id === beforeCardId)) : 0;
-      // DONE is displayed newest-first. Stamp the optimistic copy at the
-      // moment it enters DONE as well, otherwise a refresh racing the move
-      // can sort the card using its old timestamp and put it at the end.
-      const optimisticCard = enteringDone
-        ? { ...card, listId: targetListId, updatedAt: new Date().toISOString(), completedAt: card.completedAt || new Date().toISOString() }
-        : { ...card, listId: targetListId };
-      nextTargetCards.splice(insertAt < 0 ? nextTargetCards.length : insertAt, 0, optimisticCard);
-      cards = [...currentBoard.cards.filter((item) => item.listId !== sourceListId && item.listId !== targetListId), ...nextSourceCards, ...nextTargetCards];
-    }
-
-    setBoard({ ...currentBoard, cards });
-    const movedCard = cards.find((item) => item.id === cardId);
-    if (movedCard) pendingCardMovesRef.current.set(cardId, movedCard);
-    try {
-      const savedCard = await scopedRpc<WorkflowCard>("moveWorkflowCard", {
-        cardId,
-        targetListId,
+    // Discard snapshots requested before this drag. The last outstanding move refreshes the board.
+    moveRevision.current++;
+    pendingCardMovesRef.current.add(cardId);
+    const completedAt = enteringDone ? new Date().toISOString() : card.completedAt;
+    setBoard((current) => {
+      const latest = current?.cards.find((item) => item.id === cardId);
+      if (!current || !latest) return current;
+      const cards = current.cards.filter((item) => item.id !== cardId);
+      const index = effectiveDropPosition === "bottom" ? cards.length
+        : cards.findIndex((item) => item.listId === targetListId && (effectiveDropPosition === "top" || item.id === beforeCardId));
+      cards.splice(index < 0 ? cards.length : index, 0, { ...latest, listId: targetListId, completedAt });
+      return { ...current, cards };
+    });
+    const result = await resolveWorkflowMove(card, targetListId,
+      () => rpc<WorkflowCard>("moveWorkflowCard", {
+        scope, cardId, sourceListId, targetListId,
         beforeCardId: effectiveDropPosition === "before" ? beforeCardId : undefined,
         dropPosition: effectiveDropPosition
-      });
-      // Store the server-generated order key so a concurrent background
-      // refresh cannot replace the successful drag with an older snapshot.
-      pendingCardMovesRef.current.set(cardId, savedCard);
-      await load(true);
-      if (hasDateFilter) notify(`Đã chuyển thẻ sang “${targetList?.name || "danh sách mới"}”.`);
-    } catch (error) {
-      pendingCardMovesRef.current.delete(cardId);
-      setBoard(currentBoard);
-      notify((error as Error).message);
+      }),
+      () => rpc<WorkflowCard | null>("getWorkflowCard", { scope, cardId }, AbortSignal.timeout(5000))
+    );
+    pendingCardMovesRef.current.delete(cardId);
+    if (result.status === "unknown") {
+      notify("Chưa xác minh được vị trí thẻ. Hãy kiểm tra lại khi có kết nối.", 6000);
+    } else {
+      setBoard((current) => current ? applyWorkflowPlacement(current, result.card) : current);
+      if (result.status === "unchanged") notify("Máy chủ vẫn ghi nhận thẻ ở vị trí cũ.");
+      else if (result.status === "changed") notify("Đã cập nhật vị trí thẻ theo máy chủ.");
+      else if (hasDateFilter) notify(`Đã chuyển thẻ sang “${targetList?.name || "danh sách mới"}”.`);
     }
+    void load(true);
   }
 
   function onDragStart(event: DragStartEvent) {

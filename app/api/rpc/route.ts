@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth";
 import {
   AlbumNotFoundError,
@@ -33,6 +33,7 @@ import {
   deleteWorkflowList,
   getWorkflowBoard,
   getWorkflowDoneCards,
+  getWorkflowCard,
   getClassifierSheet,
   moveWorkflowCard,
   reorderWorkflowLists,
@@ -62,6 +63,7 @@ const adminActions = new Set([
   "saveSettings",
   "getWorkflowBoard",
   "getWorkflowDoneCards",
+  "getWorkflowCard",
   "getClassifierSheet",
   "createWorkflowList",
   "updateWorkflowList",
@@ -111,6 +113,7 @@ export async function POST(request: Request) {
       case "getSettings": data = await getSettings(); break;
       case "saveSettings": data = await saveSettings(payload); break;
       case "getWorkflowBoard": data = await getWorkflowBoard(payload); break;
+      case "getWorkflowCard": data = await getWorkflowCard(payload); break;
       case "getWorkflowDoneCards": data = await getWorkflowDoneCards(payload); break;
       case "getClassifierSheet": data = await getClassifierSheet(payload); break;
       case "createWorkflowList": data = await createWorkflowList(payload); break;
@@ -119,7 +122,7 @@ export async function POST(request: Request) {
       case "deleteWorkflowList": data = await deleteWorkflowList(payload); break;
       case "createWorkflowCard": data = await createWorkflowCard(payload); break;
       case "updateWorkflowCard": data = await updateWorkflowCard(payload); break;
-      case "moveWorkflowCard": data = await moveWorkflowCard(payload); break;
+      case "moveWorkflowCard": data = await moveWorkflowCard(payload, after); break;
       case "deleteWorkflowCard": data = await deleteWorkflowCard(payload); break;
       case "createWorkflowLabel": data = await createWorkflowLabel(payload); break;
       case "updateWorkflowLabel": data = await updateWorkflowLabel(payload); break;

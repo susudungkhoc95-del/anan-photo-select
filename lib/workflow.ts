@@ -388,7 +388,7 @@ async function assignCardOrderKey(workspaceId: string, cards: WorkflowCard[], ca
     // drag. This is rare and keeps normal moves to a single card write.
     for (const [position, item] of ordered.entries()) {
       item.position = position;
-      item.orderKey = legacyOrderKey(position);
+      item.orderKey = legacyOrderKey(position + 1);
       item.updatedAt = now();
       await writeRow(TABS.cards, item.id, workspaceId, cardValues(item));
     }
@@ -555,42 +555,47 @@ export async function updateWorkflowCard(payload: Record<string, unknown>) {
   });
 }
 
-export async function moveWorkflowCard(payload: Record<string, unknown>) {
+async function readWorkflowCard(workspaceId: string, cardId: string) {
+  const [row] = await rows(TABS.cards, workspaceId, { payloadIndex: 0, payloadEquals: cardId, limit: 1 });
+  return row ? cardFrom(row.values) : null;
+}
+
+// A move check must never synchronize albums, create lists or depend on DONE pagination.
+export async function getWorkflowCard(payload: Record<string, unknown>) {
+  const workspaceId = getWorkflowWorkspaceId(workflowScope(payload));
+  const cardId = requiredText(payload.cardId, "Thẻ", 100);
+  return serialise(workspaceId, () => readWorkflowCard(workspaceId, cardId));
+}
+
+export async function moveWorkflowCard(payload: Record<string, unknown>, afterResponse: (task: () => Promise<void>) => void) {
   const workspaceId = getWorkflowWorkspaceId(workflowScope(payload));
   return serialise(workspaceId, async () => {
-    // Moving a card only needs the workflow rows. Do not run the expensive
-    // Google/album synchronization here; doing so made an otherwise simple
-    // drag request intermittently time out and take down the browser tab.
     await ensureDefaultLists(workspaceId, workflowScope(payload));
-    // Read only the dragged card and the target list's cards. This keeps a
-    // drag cheap even when DONE contains thousands of cards.
-    const targetListId = text(payload.targetListId, 100);
-    const [listRows, cardRows, targetRows] = await Promise.all([
+    const [listRows, card] = await Promise.all([
       rows(TABS.lists, workspaceId),
-      rows(TABS.cards, workspaceId, { payloadIndex: 0, payloadEquals: text(payload.cardId, 100) }),
-      rows(TABS.cards, workspaceId, { payloadIndex: 2, payloadEquals: targetListId })
+      readWorkflowCard(workspaceId, requiredText(payload.cardId, "Thẻ", 100))
     ]);
-    const lists = listRows.map((row) => row.values).map(listFrom);
-    const cardRecords = [...cardRows, ...targetRows].filter((row, index, all) => all.findIndex((item) => item.id === row.id) === index);
-    const board: WorkflowBoard = {
-      workspaceId,
-      lists,
-      cards: cardRecords.map((row) => row.values).map(cardFrom),
-      links: [], activities: [], labels: [], cardLabels: []
-    };
-    const card = findCard(board, payload.cardId);
-    const sourceList = findList(board, card.listId);
-    const targetList = findList(board, targetListId);
-    const targetCards = board.cards.filter((item) => item.listId === targetList.id && item.id !== card.id);
+    if (!card) throw new Error("Không tìm thấy thẻ.");
+    const lists = listRows.map((row) => listFrom(row.values));
+    const sourceList = lists.find((list) => list.id === card.listId);
+    const targetList = lists.find((list) => list.id === text(payload.targetListId, 100));
+    if (!sourceList || !targetList) throw new Error("Không tìm thấy danh sách.");
+    // Ignore a repeated drop or stale drag after another move.
+    if (payload.sourceListId && payload.sourceListId !== card.listId) return card;
+    if (targetList.systemKey === "DONE" && sourceList.id === targetList.id) return card;
     card.listId = targetList.id;
-    const enteringDone = sourceList.id !== targetList.id && targetList.systemKey === "DONE";
-    const beforeCardId = enteringDone ? undefined : text(payload.beforeCardId, 100) || undefined;
-    const dropPosition = enteringDone ? "top" : payload.dropPosition === "bottom" ? "bottom" : beforeCardId ? "before" : "top";
-    // Re-entering DONE is a new completion event, so reset the completion time
-    // every time. This is the exact timestamp used for the DONE order.
-    if (targetList.systemKey === "DONE" && enteringDone) card.completedAt = now();
     card.updatedAt = now();
-    await assignCardOrderKey(workspaceId, targetCards, card, beforeCardId, dropPosition);
+    if (targetList.systemKey === "DONE") {
+      // DONE is ordered by completion time. Never read or reindex its entire archive.
+      card.completedAt = card.updatedAt;
+      card.position = 0;
+      card.orderKey = String(Date.parse(card.completedAt)).padStart(ORDER_WIDTH, "0");
+    } else {
+      const targetRows = await rows(TABS.cards, workspaceId, { payloadIndex: 2, payloadEquals: targetList.id });
+      const beforeCardId = text(payload.beforeCardId, 100) || undefined;
+      const dropPosition = payload.dropPosition === "bottom" ? "bottom" : beforeCardId ? "before" : "top";
+      await assignCardOrderKey(workspaceId, targetRows.map((row) => cardFrom(row.values)), card, beforeCardId, dropPosition);
+    }
     await writeRow(TABS.cards, card.id, workspaceId, cardValues(card));
     if (targetList.systemKey === "DONE" && card.dpSelectAlbumId) {
       await archiveAlbum(card.dpSelectAlbumId);
@@ -600,7 +605,13 @@ export async function moveWorkflowCard(payload: Record<string, unknown>) {
     if (sourceList.id !== targetList.id) {
       await appendActivity(workspaceId, card.id, "CARD_MOVED", `Đã chuyển thẻ từ “${sourceList.name}” sang “${targetList.name}”.`, "manual", sourceList.id, targetList.id);
       if (workflowScope(payload) === "dp") {
-        await sendWorkflowMoveTelegram({ title: card.title, fromList: sourceList.name, toList: targetList.name, movedAt: card.updatedAt, scope: "dp" }).catch((error) => console.error("Telegram move notification failed", error));
+        afterResponse(async () => {
+          try {
+            await sendWorkflowMoveTelegram({ title: card.title, fromList: sourceList.name, toList: targetList.name, movedAt: card.updatedAt, scope: "dp" });
+          } catch (error) {
+            console.error("Telegram move notification failed", error);
+          }
+        });
       }
     }
     return card;
