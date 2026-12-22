@@ -131,6 +131,14 @@ export function sendWorkflowMoveTelegram({ title, fromList, toList, movedAt, sco
 }
 
 /** Sends a non-blocking studio notification. Selection saving must never depend on Telegram delivery. */
+function weddingDateLines(value?: string) {
+  const date = value?.trim();
+  if (!date) return [];
+  // Album dates are calendar days, independent of the server time zone.
+  const [year, month, day] = date.split("-");
+  return [`Ngày cưới: ${year && month && day ? `${day}/${month}/${year}` : date}`];
+}
+
 export async function sendSelectionTelegram({ album, selectedCount, largePrintCount, tablePrintCount, photoNoteCount, albumNote, submittedAt, isUpdate, isUnchanged, changeSummary, spreadsheetUrl, clientUrl, customerChatUrl }: SelectionTelegram) {
   const action = isUnchanged ? "đã gửi lại lựa chọn ảnh (không thay đổi gì)" : isUpdate ? "đã cập nhật lựa chọn ảnh" : "đã gửi lựa chọn ảnh";
   const noteLines = [
@@ -141,6 +149,7 @@ export async function sendSelectionTelegram({ album, selectedCount, largePrintCo
   const message = [
     `📸 Khách ${action}`,
     `Album: ${clip(album.title, 180)}`,
+    ...weddingDateLines(album.weddingDate),
     `Đã chọn: ${selectedCount} ảnh`,
     `Phóng 60×90: ${largePrintCount}`,
     `Để bàn: ${tablePrintCount}`,
@@ -158,13 +167,11 @@ export async function sendSelectionTelegram({ album, selectedCount, largePrintCo
 export function sendWorkflowReturnDateTelegram({ title, returnDate, weddingDate, note, listName }: { title: string; returnDate: string; weddingDate?: string; note?: string; listName: string }) {
   const [year, month, day] = returnDate.split("-");
   const formattedDate = year && month && day ? `${day}/${month}/${year}` : returnDate;
-  const weddingParts = weddingDate?.split("-") || [];
-  const formattedWeddingDate = weddingParts.length === 3 ? `${weddingParts[2]}/${weddingParts[1]}/${weddingParts[0]}` : weddingDate;
   const message = [
     "📦 Hôm nay đến hạn trả ảnh",
     `Album/thẻ: ${clip(title, 180)}`,
     `Ngày trả ảnh: ${formattedDate}`,
-    formattedWeddingDate ? `Ngày cưới: ${formattedWeddingDate}` : "",
+    ...weddingDateLines(weddingDate),
     `Danh sách: ${clip(listName, 80)}`,
     note ? `Ghi chú: ${clip(note, 800)}` : ""
   ].filter(Boolean).join("\n");
