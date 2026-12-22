@@ -223,6 +223,24 @@ describe("photo review downloads", () => {
 });
 
 describe("photo review rounds", () => {
+  it("serves the original if the native image resizer cannot load", async () => {
+    vi.doMock("sharp", () => { throw new Error("Native image module unavailable"); });
+    try {
+      const original = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+      mocks.requests.push({ data: { payload: { ...current, number: 2 } } });
+      mocks.download.mockResolvedValueOnce({
+        data: Readable.from([original]), headers: new Headers({ "content-type": "image/jpeg" })
+      });
+      const query = new URLSearchParams({ albumId, round: "2", photoId: photo.id });
+      const response = await previewPhoto(new Request(`http://localhost/api/review/image?${query}`));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("image/jpeg");
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(original);
+    } finally {
+      vi.doUnmock("sharp");
+    }
+  });
+
   it("builds previews for an existing second round from the original Drive bytes", async () => {
     const round = { ...current, number: 2 };
     const original = await sharp({
