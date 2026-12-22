@@ -1,5 +1,5 @@
 import { Readable } from "node:stream";
-import { getGoogleApi } from "@/lib/google";
+import { openDriveReviewPhoto } from "@/lib/google";
 import { assertReviewPhoto, getReviewAlbum, ReviewError } from "@/lib/photo-review";
 
 export const runtime = "nodejs";
@@ -20,11 +20,7 @@ export async function GET(request: Request) {
     const album = await getReviewAlbum(query.get("albumId"));
     if (album.downloadEnabled !== true) throw new ReviewError("Album này chưa bật tải ảnh.", 403);
     const photo = await assertReviewPhoto(album.id, Number(query.get("round")), query.get("photoId") || "", false);
-    const { drive } = getGoogleApi();
-    const file = await drive.files.get(
-      { fileId: photo.id, alt: "media", supportsAllDrives: true },
-      { responseType: "stream", signal: request.signal }
-    );
+    const file = await openDriveReviewPhoto(photo, request.signal);
     return new Response(Readable.toWeb(file.data) as ReadableStream<Uint8Array>, {
       headers: {
         ...privateHeaders,

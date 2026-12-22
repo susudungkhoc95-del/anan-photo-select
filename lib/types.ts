@@ -42,6 +42,7 @@ export type Photo = {
   folder: string;
   width?: number;
   height?: number;
+  driveRevisionId?: string;
 };
 
 export type Selection = {

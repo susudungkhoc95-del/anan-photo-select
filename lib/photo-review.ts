@@ -113,7 +113,7 @@ async function scanRound(number: number, source: unknown) {
 
   const photos: Photo[] = [];
   const folders = new Set<string>();
-  await scanFolder(folderId, "", photos, true, "", folders);
+  await scanFolder(folderId, "", photos, true, "", folders, true);
   if (!photos.length) throw new ReviewError("Thư mục Drive chưa có ảnh.");
   photos.sort((a, b) => a.folder.localeCompare(b.folder, "vi") || a.name.localeCompare(b.name, "vi", { numeric: true }));
   const counts = new Map(Array.from(folders, (name) => [name, 0]));

@@ -200,14 +200,15 @@ export async function scanFolder(
   output: Photo[],
   imageOnly = true,
   excludeFolderId = "",
-  folderPaths?: Set<string>
+  folderPaths?: Set<string>,
+  recordRevisions = false
 ) {
   const { drive } = getGoogleApi();
   let pageToken: string | undefined;
   do {
     const result = await drive.files.list({
       q: `'${folderId}' in parents and trashed = false`,
-      fields: "nextPageToken,files(id,name,mimeType,imageMediaMetadata(width,height,rotation))",
+      fields: `nextPageToken,files(id,name,mimeType,imageMediaMetadata(width,height,rotation)${recordRevisions ? ",headRevisionId" : ""})`,
       pageSize: 1000,
       pageToken,
       supportsAllDrives: true,
@@ -230,7 +231,8 @@ export async function scanFolder(
           name: file.name || file.id,
           folder: path,
           width: (quarterTurn ? sourceHeight : sourceWidth) || undefined,
-          height: (quarterTurn ? sourceWidth : sourceHeight) || undefined
+          height: (quarterTurn ? sourceWidth : sourceHeight) || undefined,
+          ...(recordRevisions && file.headRevisionId ? { driveRevisionId: file.headRevisionId } : {})
         });
       }
     }
@@ -238,7 +240,7 @@ export async function scanFolder(
     // serially. The limit avoids flooding the Drive API on large albums.
     for (let index = 0; index < subfolders.length; index += DRIVE_SCAN_CONCURRENCY) {
       await Promise.all(subfolders.slice(index, index + DRIVE_SCAN_CONCURRENCY).map((folder) =>
-        scanFolder(folder.id, folder.path, output, imageOnly, excludeFolderId, folderPaths)
+        scanFolder(folder.id, folder.path, output, imageOnly, excludeFolderId, folderPaths, recordRevisions)
       ));
     }
     pageToken = result.data.nextPageToken || undefined;
@@ -548,6 +550,22 @@ export async function getDrivePhotoContent(id: string, width = 900) {
     body: original.data as ArrayBuffer,
     contentType: String(meta.data.mimeType || "image/jpeg")
   };
+}
+
+export async function openDriveReviewPhoto(photo: Photo, signal: AbortSignal) {
+  const { drive } = getGoogleApi();
+  const options = { responseType: "stream" as const, signal };
+  if (photo.driveRevisionId) {
+    const { data } = await drive.files.get({
+      fileId: photo.id, fields: "headRevisionId", supportsAllDrives: true
+    }, { signal });
+    if (data.headRevisionId !== photo.driveRevisionId) {
+      return drive.revisions.get({
+        fileId: photo.id, revisionId: photo.driveRevisionId, alt: "media"
+      }, options);
+    }
+  }
+  return drive.files.get({ fileId: photo.id, alt: "media", supportsAllDrives: true }, options);
 }
 
 async function allPhotos(album: Album) {

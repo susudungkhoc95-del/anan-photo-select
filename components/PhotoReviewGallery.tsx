@@ -117,19 +117,17 @@ function ReviewImage({ albumId, round, photo, large, admin, onLoad, onError }: {
   albumId: string; round: number; photo: Photo; large?: boolean; admin?: boolean;
   onLoad?: (image: HTMLImageElement) => void; onError?: () => void;
 }) {
-  const [fallback, setFallback] = useState(false);
   const [failed, setFailed] = useState(false);
   const query = new URLSearchParams({ albumId, round: String(round), photoId: photo.id });
   if (admin) query.set("admin", "1");
   if (large) query.set("large", "1");
   if (failed) return <span className="review-photo-unavailable">Không tải được ảnh</span>;
-  return <img src={fallback ? `/api/review/image?${query}`
-    : `https://drive.google.com/thumbnail?id=${encodeURIComponent(photo.id)}&sz=w${large ? 2400 : 600}`}
+  return <img src={`/api/review/image?${query}`}
     alt={photo.name} loading={large ? "eager" : "lazy"} decoding="async" draggable={false}
     referrerPolicy="no-referrer" onLoad={(event) => onLoad?.(event.currentTarget)}
     onError={() => {
-      if (!fallback) setFallback(true);
-      else { setFailed(true); onError?.(); }
+      setFailed(true);
+      onError?.();
     }} />;
 }
 

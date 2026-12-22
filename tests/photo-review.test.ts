@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Readable } from "node:stream";
+import sharp from "sharp";
 
 const mocks = vi.hoisted(() => ({
   readRecord: vi.fn(),
@@ -21,10 +22,13 @@ vi.mock("next/server", async (importOriginal) => ({
 vi.mock("@/lib/google", () => ({
   extractFolderId: (url: string) => url.split("/").at(-1),
   scanFolder: async (_id: string, _path: string, photos: unknown[], _imageOnly: boolean,
-    _exclude: string, folders: Set<string>) => {
+    _exclude: string, folders: Set<string>, recordRevisions: boolean) => {
     ["ANH DE BAN", "ANH PHONG", "ANH SUA"].forEach((folder) => folders.add(folder));
-    photos.push({ id: "photo1", name: "ANAN-01.jpg", folder: "ANH SUA" });
+    photos.push({ id: "photo1", name: "ANAN-01.jpg", folder: "ANH SUA",
+      driveRevisionId: recordRevisions ? "drive-revision-2" : undefined });
   },
+  openDriveReviewPhoto: ({ id }: { id: string }, signal: AbortSignal) =>
+    mocks.download({ fileId: id, alt: "media", supportsAllDrives: true }, { responseType: "stream", signal }),
   getGoogleApi: () => ({
     drive: { files: { get: (...args: unknown[]) => args.length > 1
       ? mocks.download(...args) : Promise.resolve({ data: { name: "ANAN", mimeType: "application/vnd.google-apps.folder" } }) } },
@@ -53,6 +57,7 @@ vi.mock("@/lib/supabase", () => ({
 import { deleteReviewAlbum, exportReviewSheet, getReviewClient, openReviewRound, reviewPhotoPage, saveReviewFeedback } from "@/lib/photo-review";
 import { POST } from "@/app/api/review/route";
 import { GET as downloadPhoto } from "@/app/api/review/download/route";
+import { GET as previewPhoto } from "@/app/api/review/image/route";
 import { generateMetadata } from "@/app/review/[albumId]/page";
 
 const albumId = "00000000-0000-0000-0000-000000000001";
@@ -218,6 +223,25 @@ describe("photo review downloads", () => {
 });
 
 describe("photo review rounds", () => {
+  it("builds previews for an existing second round from the original Drive bytes", async () => {
+    const round = { ...current, number: 2 };
+    const original = await sharp({
+      create: { width: 1200, height: 800, channels: 3, background: "blue" }
+    }).jpeg().toBuffer();
+    mocks.requests.push({ data: { payload: round } }, { data: { payload: round } });
+    const query = new URLSearchParams({ albumId, round: "2", photoId: photo.id });
+    for (const [size, width] of [["0", 600], ["1", 1200]] as const) {
+      query.set("large", size);
+      mocks.download.mockResolvedValueOnce({
+        data: Readable.from([original]), headers: new Headers({ "content-type": "image/jpeg" })
+      });
+      const response = await previewPhoto(new Request(`http://localhost/api/review/image?${query}`));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(await sharp(Buffer.from(await response.arrayBuffer())).metadata()).toMatchObject({ width, format: "webp" });
+    }
+  });
+
   it("rejects a stale amendment if a new review round opened during submission", async () => {
     mocks.requests.push({ data: { payload: submitted } }, { data: { payload: { ...current, number: 2 } } });
     mocks.rpc.mockResolvedValueOnce({ data: false });
@@ -253,7 +277,8 @@ describe("photo review rounds", () => {
       p_previous_round_id: `${albumId}:0000000001`,
       p_round_id: `${albumId}:0000000002`,
       p_round: expect.objectContaining({
-        feedback: {}, photoCount: 1, submittedAt: null, folders: [
+        feedback: {}, photoCount: 1, submittedAt: null,
+        photos: [{ ...photo, driveRevisionId: "drive-revision-2" }], folders: [
           { name: "ANH DE BAN", count: 0 }, { name: "ANH PHONG", count: 0 }, { name: "ANH SUA", count: 1 }
         ]
       })
