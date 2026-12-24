@@ -3,7 +3,7 @@
 import { ChevronLeft, ChevronRight, Download, Focus, MessageSquare, Minus, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import {
-  REVIEW_NOTE_LIMIT, REVIEW_REGION_LIMIT, hasReviewFeedback, reviewPhotoPosition,
+  REVIEW_NOTE_LIMIT, REVIEW_REGION_LIMIT, hasReviewFeedback, reviewImageUrl, reviewPhotoPosition,
   type ReviewBox, type ReviewFeedback, type ReviewPage, type ReviewPhotoFeedback
 } from "@/lib/photo-review-types";
 import type { Photo } from "@/lib/types";
@@ -121,11 +121,8 @@ function ReviewImage({ albumId, round, photo, large, admin, onLoad, onError }: {
   onLoad?: (image: HTMLImageElement) => void; onError?: () => void;
 }) {
   const [failed, setFailed] = useState(false);
-  const query = new URLSearchParams({ albumId, round: String(round), photoId: photo.id });
-  if (admin) query.set("admin", "1");
-  if (large) query.set("large", "1");
   if (failed) return <span className="review-photo-unavailable">Không tải được ảnh</span>;
-  return <img src={`/api/review/image?${query}`}
+  return <img src={reviewImageUrl(albumId, round, photo, admin, large)}
     alt={photo.name} loading={large ? "eager" : "lazy"} decoding="async" draggable={false}
     referrerPolicy="no-referrer" onLoad={(event) => onLoad?.(event.currentTarget)}
     onError={() => {

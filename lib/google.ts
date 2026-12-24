@@ -208,7 +208,7 @@ export async function scanFolder(
   do {
     const result = await drive.files.list({
       q: `'${folderId}' in parents and trashed = false`,
-      fields: `nextPageToken,files(id,name,mimeType,imageMediaMetadata(width,height,rotation)${recordRevisions ? ",headRevisionId" : ""})`,
+      fields: `nextPageToken,files(id,name,mimeType,imageMediaMetadata(width,height,rotation)${recordRevisions ? ",headRevisionId,sha256Checksum" : ""})`,
       pageSize: 1000,
       pageToken,
       supportsAllDrives: true,
@@ -232,6 +232,7 @@ export async function scanFolder(
           folder: path,
           width: (quarterTurn ? sourceHeight : sourceWidth) || undefined,
           height: (quarterTurn ? sourceWidth : sourceHeight) || undefined,
+          ...(recordRevisions && file.sha256Checksum ? { driveSha256: file.sha256Checksum } : {}),
           ...(recordRevisions && file.headRevisionId ? { driveRevisionId: file.headRevisionId } : {})
         });
       }
@@ -552,20 +553,30 @@ export async function getDrivePhotoContent(id: string, width = 900) {
   };
 }
 
-export async function openDriveReviewPhoto(photo: Photo, signal: AbortSignal) {
+export async function openDriveReviewPhoto(photo: Photo, signal: AbortSignal, callerVerifiesChecksum = false) {
   const { drive } = getGoogleApi();
   const options = { responseType: "stream" as const, signal };
-  if (photo.driveRevisionId) {
-    const { data } = await drive.files.get({
-      fileId: photo.id, fields: "headRevisionId", supportsAllDrives: true
-    }, { signal });
-    if (data.headRevisionId !== photo.driveRevisionId) {
-      return drive.revisions.get({
-        fileId: photo.id, revisionId: photo.driveRevisionId, alt: "media"
-      }, options);
-    }
+  const current = () => drive.files.get({ fileId: photo.id, alt: "media", supportsAllDrives: true }, options);
+  const revisionId = photo.driveRevisionId;
+  if (!revisionId) return current();
+  const pinned = () => drive.revisions.get({ fileId: photo.id, revisionId, alt: "media" }, options);
+  const head = async () => (await drive.files.get({
+    fileId: photo.id, fields: "headRevisionId", supportsAllDrives: true
+  }, { signal })).data.headRevisionId;
+  if (await head() !== revisionId) return pinned();
+  // Preview generation verifies the bytes directly when Drive supplied a checksum.
+  if (callerVerifiesChecksum && photo.driveSha256) return current();
+  const file = await current();
+  // The file may have been replaced between checking the head and opening the stream.
+  // Never label those bytes with the previous revision.
+  try {
+    if (await head() === revisionId) return file;
+  } catch (error) {
+    file.data.destroy();
+    throw error;
   }
-  return drive.files.get({ fileId: photo.id, alt: "media", supportsAllDrives: true }, options);
+  file.data.destroy();
+  return pinned();
 }
 
 async function allPhotos(album: Album) {

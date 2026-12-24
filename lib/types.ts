@@ -43,6 +43,7 @@ export type Photo = {
   width?: number;
   height?: number;
   driveRevisionId?: string;
+  driveSha256?: string;
 };
 
 export type Selection = {

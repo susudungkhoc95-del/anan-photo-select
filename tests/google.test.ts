@@ -64,14 +64,15 @@ describe("Drive revisions for photo review", () => {
     const image = { id: "photo1", name: "01.jpg", mimeType: "image/jpeg" };
     drive.files.list
       .mockResolvedValueOnce({ data: { files: [{ ...image, headRevisionId: "v1" }] } })
-      .mockResolvedValueOnce({ data: { files: [{ ...image, headRevisionId: "v2" }] } });
+      .mockResolvedValueOnce({ data: { files: [{ ...image, headRevisionId: "v2", sha256Checksum: "hash2" }] } });
     await scanFolder("same-folder", "", photos, true, "", new Set(), true);
     await scanFolder("same-folder", "", photos, true, "", new Set(), true);
     expect(drive.files.list.mock.calls[0][0].fields).toContain("headRevisionId");
     expect(photos.map(({ id, driveRevisionId }) => [id, driveRevisionId])).toEqual([["photo1", "v1"], ["photo1", "v2"]]);
 
+    expect(photos[1].driveSha256).toBe("hash2");
     const head = { data: { headRevisionId: "v2" } };
-    drive.files.get.mockResolvedValueOnce(head).mockResolvedValueOnce(head).mockResolvedValueOnce({ data: "new photo" });
+    drive.files.get.mockResolvedValueOnce(head).mockResolvedValueOnce(head).mockResolvedValueOnce({ data: "new photo" }).mockResolvedValueOnce(head);
     drive.revisions.get.mockResolvedValueOnce({ data: "old photo" });
     const { signal } = new AbortController();
     await expect(openDriveReviewPhoto(photos[0], signal)).resolves.toMatchObject({ data: "old photo" });
@@ -79,8 +80,23 @@ describe("Drive revisions for photo review", () => {
     expect(drive.revisions.get).toHaveBeenCalledExactlyOnceWith(
       { fileId: "photo1", revisionId: "v1", alt: "media" }, { responseType: "stream", signal }
     );
-    expect(drive.files.get).toHaveBeenLastCalledWith(
+    expect(drive.files.get).toHaveBeenCalledWith(
       { fileId: "photo1", alt: "media", supportsAllDrives: true }, { responseType: "stream", signal }
     );
+  });
+
+  it("discards a stream replaced while the Drive file was being opened", async () => {
+    vi.stubEnv("GOOGLE_CLIENT_ID", "");
+    vi.stubEnv("GOOGLE_SERVICE_ACCOUNT_EMAIL", "test@example.com");
+    vi.stubEnv("GOOGLE_PRIVATE_KEY", "test-key");
+    vi.stubEnv("GOOGLE_DATA_SPREADSHEET_ID", "test-sheet");
+    const destroy = vi.fn();
+    drive.files.get.mockResolvedValueOnce({ data: { headRevisionId: "old" } })
+      .mockResolvedValueOnce({ data: { destroy } }).mockResolvedValueOnce({ data: { headRevisionId: "new" } });
+    drive.revisions.get.mockResolvedValueOnce({ data: "old bytes" });
+    const file = await openDriveReviewPhoto({ id: "same", name: "1.jpg", folder: "", driveRevisionId: "old" }, new AbortController().signal);
+    expect(destroy).toHaveBeenCalledOnce();
+    expect(file.data).toBe("old bytes");
+    expect(drive.revisions.get.mock.calls[0][0].revisionId).toBe("old");
   });
 });

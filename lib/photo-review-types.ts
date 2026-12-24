@@ -30,6 +30,14 @@ export type ReviewRound = Omit<ReviewRoundSummary, "folderUrl"> & {
 
 export type ReviewPage = { photos: Photo[]; total: number; feedbackTotal?: number };
 
+export function reviewImageUrl(albumId: string, round: number, photo: Photo, admin = false, large = false) {
+  const query = new URLSearchParams({ albumId, round: String(round), photoId: photo.id });
+  if (admin) query.set("admin", "1");
+  if (large) query.set("large", "1");
+  if (photo.driveRevisionId) query.set("v", photo.driveRevisionId);
+  return `/api/review/image?${query}`;
+}
+
 export function reviewPhotoPosition(index: number, total: number, feedbackOnly: boolean, feedbackTotal?: number) {
   const position = `Ảnh ${index + 1}/${total}`;
   if (feedbackOnly) return `${position} có ghi chú`;
