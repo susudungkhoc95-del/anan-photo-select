@@ -28,7 +28,13 @@ export type ReviewRound = Omit<ReviewRoundSummary, "folderUrl"> & {
   feedback: ReviewFeedback;
 };
 
-export type ReviewPage = { photos: Photo[]; total: number };
+export type ReviewPage = { photos: Photo[]; total: number; feedbackTotal?: number };
+
+export function reviewPhotoPosition(index: number, total: number, feedbackOnly: boolean, feedbackTotal?: number) {
+  const position = `Ảnh ${index + 1}/${total}`;
+  if (feedbackOnly) return `${position} có ghi chú`;
+  return feedbackTotal === undefined ? position : `${position} · ${feedbackTotal} ảnh có ghi chú`;
+}
 
 export const REVIEW_NOTE_LIMIT = 1000;
 export const REVIEW_REGION_LIMIT = 30;

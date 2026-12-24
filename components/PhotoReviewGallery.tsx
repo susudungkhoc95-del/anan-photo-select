@@ -3,7 +3,7 @@
 import { ChevronLeft, ChevronRight, Download, Focus, MessageSquare, Minus, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import {
-  REVIEW_NOTE_LIMIT, REVIEW_REGION_LIMIT, hasReviewFeedback,
+  REVIEW_NOTE_LIMIT, REVIEW_REGION_LIMIT, hasReviewFeedback, reviewPhotoPosition,
   type ReviewBox, type ReviewFeedback, type ReviewPage, type ReviewPhotoFeedback
 } from "@/lib/photo-review-types";
 import type { Photo } from "@/lib/types";
@@ -34,6 +34,7 @@ export default function PhotoReviewGallery(props: GalleryProps) {
 
 function ReviewGalleryPage({ albumId, round, folder, feedbackOnly, feedback, feedbackPhotoIds, admin, downloadEnabled, onEdit, notice }: GalleryProps) {
   const [photos, setPhotos] = useState<Photo[]>([]);
+  const [feedbackTotal, setFeedbackTotal] = useState<number>();
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -52,6 +53,7 @@ function ReviewGalleryPage({ albumId, round, folder, feedbackOnly, feedback, fee
       if (request.signal.aborted) return;
       setPhotos((current) => offset ? [...current, ...page.photos] : page.photos);
       setTotal(page.total);
+      setFeedbackTotal(page.feedbackTotal);
       if (openFrom !== undefined && page.photos.length) {
         setActiveIndex((current) => current === openFrom ? offset : current);
       }
@@ -106,7 +108,8 @@ function ReviewGalleryPage({ albumId, round, folder, feedbackOnly, feedback, fee
       previous={previous}
       next={next}
       onClose={closePhoto}>
-      <RegionEditor key={active.id} albumId={albumId} round={round} photo={active} admin={admin}
+      <RegionEditor positionLabel={admin ? reviewPhotoPosition(activeIndex, total, feedbackOnly, feedbackTotal) : undefined}
+        key={active.id} albumId={albumId} round={round} photo={active} admin={admin}
         previous={previous} next={next} onClose={closePhoto} feedback={feedback[active.id]} onEdit={onEdit && ((item) => onEdit(active.id, item))}
         notice={<>{notice}{error && <p className="review-error" role="alert">{error}</p>}</>} />
     </ReviewPhotoDialog>}
@@ -221,7 +224,42 @@ function pointerPoint(event: PointerEvent<HTMLElement>, bounds: DOMRect): Point 
     y: clamp((event.clientY - bounds.top) / bounds.height) };
 }
 
-function RegionEditor({ albumId, round, photo, admin, feedback = emptyFeedback, onEdit, previous, next, onClose, notice }: {
+export async function copyReviewPhotoName(name: string) {
+  const dot = name.lastIndexOf(".");
+  const stem = dot > 0 && dot < name.length - 1 ? name.slice(0, dot) : name;
+  try {
+    await navigator.clipboard.writeText(stem);
+    return "Đã sao chép tên ảnh";
+  } catch {
+    return "Không thể sao chép tên ảnh";
+  }
+}
+
+function CopyPhotoTitle({ name }: { name: string }) {
+  const [status, setStatus] = useState("");
+  useEffect(() => {
+    if (!status) return;
+    const timer = window.setTimeout(() => setStatus(""), 1800);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+
+  async function copy() {
+    setStatus("");
+    setStatus(await copyReviewPhotoName(name));
+  }
+
+  return <>
+    <h2>
+      <button type="button" className="secondary review-copy-name" onClick={copy}
+        title={`${name} — Sao chép tên không có đuôi`}
+        aria-label={`Sao chép tên ảnh ${name} không có phần mở rộng`}>{name}</button>
+    </h2>
+    <span className="review-copy-status" role="status">{status}</span>
+  </>;
+}
+
+function RegionEditor({ positionLabel, albumId, round, photo, admin, feedback = emptyFeedback, onEdit, previous, next, onClose, notice }: {
+  positionLabel?: string;
   albumId: string; round: number; photo: Photo; admin?: boolean; feedback?: ReviewPhotoFeedback;
   previous?: () => void; next?: () => void; onClose: () => void;
   onEdit?: (feedback: ReviewPhotoFeedback) => void;
@@ -283,7 +321,7 @@ function RegionEditor({ albumId, round, photo, admin, feedback = emptyFeedback, 
     <span className="review-draw-short-label" aria-hidden="true">{drawing ? "Hủy" : "Khoanh"}</span>
   </button>;
 
-  const gestureHint = drawing ? <p className="review-gesture-hint">Kéo trên ảnh để vẽ khung.</p>
+  const gestureHint = admin ? null : drawing ? <p className="review-gesture-hint">Kéo trên ảnh để vẽ khung.</p>
     : loaded && <>
       <p className="review-gesture-hint review-mouse-hint">Lăn để zoom · ← → để đổi ảnh</p>
       <p className="review-gesture-hint review-touch-hint">
@@ -293,7 +331,7 @@ function RegionEditor({ albumId, round, photo, admin, feedback = emptyFeedback, 
 
   return <>
     <div className="review-dialog-header">
-      <h2 title={photo.name}>{photo.name}</h2>
+      {admin ? <CopyPhotoTitle name={photo.name} /> : <h2 title={photo.name}>{photo.name}</h2>}
       <div className="review-draw-toolbar">
         {onEdit && drawButton}
         <div className="review-zoom-controls" role="group" aria-label="Thu phóng ảnh">
@@ -304,6 +342,7 @@ function RegionEditor({ albumId, round, photo, admin, feedback = emptyFeedback, 
           <button type="button" className="secondary icon-button" aria-label="Phóng to"
             disabled={!loaded || view.scale === maxScale} onClick={() => zoomBy(.5)}><Plus size={18} aria-hidden="true" /></button>
         </div>
+        {positionLabel && <span className="review-photo-position" role="status">{positionLabel}</span>}
         {gestureHint && <div className="review-toolbar-hint">{gestureHint}</div>}
       </div>
       <button type="button" className="secondary review-dialog-close" onClick={onClose}>{onEdit ? "Xong" : "Đóng"}</button>

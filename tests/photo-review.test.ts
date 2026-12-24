@@ -55,6 +55,7 @@ vi.mock("@/lib/supabase", () => ({
 }));
 
 import { deleteReviewAlbum, exportReviewSheet, getReviewClient, openReviewRound, reviewPhotoPage, saveReviewFeedback } from "@/lib/photo-review";
+import { reviewPhotoPosition } from "@/lib/photo-review-types";
 import { POST } from "@/app/api/review/route";
 import { GET as downloadPhoto } from "@/app/api/review/download/route";
 import { GET as previewPhoto } from "@/app/api/review/image/route";
@@ -269,6 +270,27 @@ describe("photo review rounds", () => {
       submissionId: "late-amendment", outcome: "changes", feedback
     }, true, notify)).rejects.toMatchObject({ status: 409, message: expect.stringContaining("Studio đã mở vòng mới") });
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("counts photos once across pages within the studio folder", async () => {
+    const photos = Array.from({ length: 84 }, (_, i) => ({ ...photo, id: String(i), folder: i === 83 ? "Other" : photo.folder }));
+    const feedback = Object.fromEntries(photos.map(({ id }) => [id, {
+      note: id === "0" ? "  " : "Note", regions: id === "1" ? [region, { ...region, number: 3 }] : []
+    }]));
+    feedback["2"] = { note: "", regions: [region] };
+    const round = { ...submitted, photos, feedback };
+    mocks.readRecord.mockImplementation((collection: string) => collection.endsWith("_albums") ? album : round);
+    const request = { albumId, round: 1, folder: photo.folder };
+    const all = await reviewPhotoPage(request, true);
+    expect(all.photos).toHaveLength(80);
+    expect(all).toMatchObject({ total: 83, feedbackTotal: 82 });
+    expect(reviewPhotoPosition(2, all.total, false, 82)).toBe("Ảnh 3/83 · 82 ảnh có ghi chú");
+    const filtered = await reviewPhotoPage({ ...request, feedbackOnly: true, offset: 80 }, true);
+    expect(filtered.photos.map(item => item.id)).toEqual(["81", "82"]);
+    expect(reviewPhotoPosition(80, filtered.total, true)).toBe("Ảnh 81/82 có ghi chú");
+    expect(reviewPhotoPosition(81, filtered.total, true)).toBe("Ảnh 82/82 có ghi chú");
+    expect(await reviewPhotoPage({ ...request, folder: null }, true)).toMatchObject({ total: 84, feedbackTotal: 83 });
+    expect(reviewPhotoPosition(0, 5, false, 0)).toBe("Ảnh 1/5 · 0 ảnh có ghi chú");
   });
 
   it("previews the photos selected in the amendment draft", async () => {
