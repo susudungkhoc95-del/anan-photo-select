@@ -475,6 +475,18 @@ export default function WorkflowView({ scope = "dp" }: { scope?: WorkflowScope }
     });
   }
 
+  function onLinkAdded(link: WorkflowLink) {
+    // Ignore a board refresh started before this write was confirmed.
+    moveRevision.current++;
+    setBoard((current) => current && !current.links.some((item) => item.id === link.id)
+      ? { ...current, links: [...current.links, link] }
+      : current);
+    const cached = cachedBoard(scope);
+    if (cached && !cached.links.some((item) => item.id === link.id)) {
+      cacheBoard({ ...cached, links: [...cached.links, link] }, scope);
+    }
+  }
+
   function onCardDeleted(cardId: string) {
     deletedCardIdsRef.current.add(cardId);
     setDoneArchive((current) => current?.cards
@@ -516,7 +528,7 @@ export default function WorkflowView({ scope = "dp" }: { scope?: WorkflowScope }
       </SortableContext>
       <DragOverlay>{activeDragId?.startsWith("card-") && <WorkflowCardPreview card={board.cards.find((card) => `card-${card.id}` === activeDragId)} />}{activeDragId?.startsWith("list-") && <WorkflowListPreview list={board.lists.find((list) => `list-${list.id}` === activeDragId)} />}</DragOverlay>
     </DndContext>
-    {cardModal && detailBoard && <CardModal board={detailBoard} cardId={cardModal.cardId} onClose={() => setCardModal(null)} onSave={saveCardOptimistically} onChanged={load} onLabelsChanged={setCardLabelsOptimistically} onDeleted={onCardDeleted} onError={(error) => notify(error.message)} onNotice={notify} />}
+    {cardModal && detailBoard && <CardModal board={detailBoard} cardId={cardModal.cardId} onClose={() => setCardModal(null)} onSave={saveCardOptimistically} onChanged={load} onLabelsChanged={setCardLabelsOptimistically} onLinkAdded={onLinkAdded} onDeleted={onCardDeleted} onError={(error) => notify(error.message)} onNotice={notify} />}
     {quickCardId && detailBoard && <QuickCardModal board={detailBoard} cardId={quickCardId} onClose={() => setQuickCardId(null)} onSave={saveCardOptimistically} onChanged={load} onLabelsChanged={setCardLabelsOptimistically} onError={(error) => notify(error.message)} />}
     {labelsOpen && <LabelsModal board={board} onClose={() => setLabelsOpen(false)} onChanged={load} />}
     {createModal && <CreateWorkflowModal state={createModal} labels={board.labels} onClose={() => setCreateModal(null)} onCreate={(value, labelIds) => createModal.type === "list" ? addList(value) : addCard(createModal.list, value, labelIds)} />}
@@ -585,7 +597,7 @@ function WorkflowCardItem({ card, list, pending, dropBefore, labels, onOpen, onQ
   </article>;
 }
 
-function CardModal({ board, cardId, onClose, onSave, onChanged, onLabelsChanged, onDeleted, onError, onNotice }: { board: WorkflowBoard; cardId: string; onClose: () => void; onSave: (cardId: string, changes: CardChanges) => void; onChanged: () => Promise<void>; onLabelsChanged: (cardId: string, labelIds: string[]) => Promise<void>; onDeleted: (cardId: string) => void; onError: (error: Error) => void; onNotice: (message: string) => void }) {
+function CardModal({ onLinkAdded, board, cardId, onClose, onSave, onChanged, onLabelsChanged, onDeleted, onError, onNotice }: { board: WorkflowBoard; cardId: string; onClose: () => void; onSave: (cardId: string, changes: CardChanges) => void; onChanged: () => Promise<void>; onLabelsChanged: (cardId: string, labelIds: string[]) => Promise<void>; onLinkAdded: (link: WorkflowLink) => void; onDeleted: (cardId: string) => void; onError: (error: Error) => void; onNotice: (message: string) => void }) {
   const card = board.cards.find((item) => item.id === cardId)!;
   const list = board.lists.find((item) => item.id === card.listId)!;
   const [title, setTitle] = useState(card.title);
@@ -597,6 +609,7 @@ function CardModal({ board, cardId, onClose, onSave, onChanged, onLabelsChanged,
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
   const [activityOpen, setActivityOpen] = useState(false);
   const [rawBusy, setRawBusy] = useState(false);
+  const [savingLink, setSavingLink] = useState(false);
   const [addLinkOpen, setAddLinkOpen] = useState(false);
   const [newLinkLabel, setNewLinkLabel] = useState("Link ảnh hoàn thiện");
   const [newLinkUrl, setNewLinkUrl] = useState("");
@@ -616,16 +629,19 @@ function CardModal({ board, cardId, onClose, onSave, onChanged, onLabelsChanged,
   async function addLink() {
     const label = newLinkLabel.trim();
     const url = newLinkUrl.trim();
-    if (!label || !url) return;
+    if (savingLink || !label || !url) return;
+    setSavingLink(true);
     try {
-      await scopedRpc("createWorkflowLink", { cardId: card.id, label: label.trim(), url: url.trim() });
-      await onChanged();
+      const link = await scopedRpc<WorkflowLink>("createWorkflowLink", { cardId: card.id, label, url });
+      onLinkAdded(link);
       setNewLinkLabel("Link ảnh hoàn thiện");
       setNewLinkUrl("");
       setAddLinkOpen(false);
       onNotice("Đã thêm đường link.");
     } catch (error) {
       onError(error as Error);
+    } finally {
+      setSavingLink(false);
     }
   }
   async function copyLink(link: WorkflowLink) {
@@ -686,14 +702,14 @@ function CardModal({ board, cardId, onClose, onSave, onChanged, onLabelsChanged,
         <section className="workflow-links">
           <div className="workflow-links-heading">
             <h3>Đường link</h3>
-            <button type="button" className="text-button workflow-add-link" aria-label={addLinkOpen ? "Đóng form thêm link" : "Thêm link"} title={addLinkOpen ? "Đóng form thêm link" : "Thêm link"} onClick={() => setAddLinkOpen((open) => !open)}><Plus size={15} /></button>
+            <button type="button" disabled={savingLink} className="text-button workflow-add-link" aria-label={addLinkOpen ? "Đóng form thêm link" : "Thêm link"} title={addLinkOpen ? "Đóng form thêm link" : "Thêm link"} onClick={() => setAddLinkOpen((open) => !open)}><Plus size={15} /></button>
           </div>
           {addLinkOpen && <div className="workflow-add-link-form">
-            <input aria-label="Tên link mới" value={newLinkLabel} onChange={(event) => setNewLinkLabel(event.target.value)} placeholder="Tên hiển thị" />
-            <input aria-label="URL link mới" value={newLinkUrl} onChange={(event) => setNewLinkUrl(event.target.value)} placeholder="https://…" inputMode="url" />
+            <input disabled={savingLink} aria-label="Tên link mới" value={newLinkLabel} onChange={(event) => setNewLinkLabel(event.target.value)} placeholder="Tên hiển thị" />
+            <input disabled={savingLink} aria-label="URL link mới" value={newLinkUrl} onChange={(event) => setNewLinkUrl(event.target.value)} placeholder="https://…" inputMode="url" />
             <div>
-              <button type="button" className="secondary compact" disabled={!newLinkLabel.trim() || !newLinkUrl.trim()} onClick={() => void addLink()}>Lưu link</button>
-              <button type="button" className="text-button" onClick={() => setAddLinkOpen(false)}>Hủy</button>
+              <button type="button" className="secondary compact" disabled={savingLink || !newLinkLabel.trim() || !newLinkUrl.trim()} onClick={() => void addLink()}>{savingLink ? "Đang lưu…" : "Lưu link"}</button>
+              <button type="button" className="text-button" disabled={savingLink} onClick={() => setAddLinkOpen(false)}>Hủy</button>
             </div>
           </div>}
           {links.map((link) => {

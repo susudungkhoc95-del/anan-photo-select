@@ -700,12 +700,18 @@ export async function setWorkflowCardLabels(payload: Record<string, unknown>) {
 export async function createWorkflowLink(payload: Record<string, unknown>) {
   const workspaceId = getWorkflowWorkspaceId(workflowScope(payload));
   return serialise(workspaceId, async () => {
-    const board = await boardForCurrentWorkspace(workflowScope(payload));
-    const card = findCard(board, payload.cardId);
+    const cardId = requiredText(payload.cardId, "Thẻ", 100);
+    const label = requiredText(payload.label, "Tên hiển thị");
     const url = requiredText(payload.url, "URL", 2000);
     if (!isUrl(url)) throw new Error("Link phải bắt đầu bằng http:// hoặc https://.");
+    const [card, linkRows] = await Promise.all([
+      readWorkflowCard(workspaceId, cardId),
+      rows(TABS.links, workspaceId, { payloadIndex: 2, payloadEquals: cardId })
+    ]);
+    if (!card || card.id !== cardId) throw new Error("Không tìm thấy thẻ.");
+    const positions = linkRows.map((row) => linkFrom(row.values).position);
     const timestamp = now();
-    const record: WorkflowLink = { id: randomUUID(), workspaceId, cardId: card.id, label: requiredText(payload.label, "Tên hiển thị"), url, position: Math.max(-1, ...board.links.filter((link) => link.cardId === card.id).map((link) => link.position)) + 1, createdAt: timestamp, updatedAt: timestamp };
+    const record: WorkflowLink = { id: randomUUID(), workspaceId, cardId, label, url, position: Math.max(-1, ...positions) + 1, createdAt: timestamp, updatedAt: timestamp };
     await writeRow(TABS.links, record.id, workspaceId, linkValues(record));
     await appendActivity(workspaceId, card.id, "LINK_ADDED", `Đã thêm link “${record.label}”.`, "manual");
     return record;

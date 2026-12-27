@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { applyWorkflowPlacement, resolveWorkflowMove } from "@/lib/workflow-move";
 import type { WorkflowBoard, WorkflowCard } from "@/lib/types";
-import { getWorkflowCard, moveWorkflowCard } from "@/lib/workflow";
+import { createWorkflowLink, getWorkflowCard, moveWorkflowCard } from "@/lib/workflow";
 
 const db = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn(), archive: vi.fn(), telegram: vi.fn() }));
 vi.mock("@/lib/supabase", () => ({ readAppRecords: db.read, saveAppRecord: db.save }));
@@ -123,4 +123,17 @@ it("leaves space before a legacy zero key when reindexing an active list", async
   const saved = await moveWorkflowCard({ cardId: "card", targetListId: "todo" }, vi.fn());
   expect(Number(saved.orderKey)).toBeGreaterThan(0);
   expect(saved.orderKey < db.save.mock.calls[0][2][19]).toBe(true);
+});
+
+it("adds a link using only the target card and its links", async () => {
+  mockRecords();
+  const read = db.read.getMockImplementation()!;
+  db.read.mockImplementation(async (table, scope, options) => table === "WorkflowLinks"
+    ? [{ payload: ["old", "dp", "card", "Old", "https://example.org", "5"] }]
+    : read(table, scope, options));
+  const link = await createWorkflowLink({ cardId: "card", label: "Chat", url: "https://example.com" });
+  expect(link.position).toBe(6);
+  expect(db.read).toHaveBeenCalledTimes(2);
+  expect(db.read).toHaveBeenCalledWith("WorkflowLinks", "dp", { payloadIndex: 2, payloadEquals: "card" });
+  expect(db.save.mock.calls.map(call => call[0])).toEqual(["WorkflowLinks", "WorkflowActivities"]);
 });
