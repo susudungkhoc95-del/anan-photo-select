@@ -13,7 +13,7 @@ import QuickLinks from "@/components/QuickLinks";
 import PhotoClassifier from "@/components/PhotoClassifier";
 import EnvironmentSwitcher from "@/components/EnvironmentSwitcher";
 import type { QuickLink, RawReport, StudioSettings, WorkflowBoard, WorkflowCard, WorkflowLabel, WorkflowLink, WorkflowList } from "@/lib/types";
-import { dpDriveDownloadUrl } from "@/lib/drive-handoff";
+import { dpDriveDownloadUrl, rawDownloadCount } from "@/lib/drive-handoff";
 import { compareWorkflowDoneCards, createWorkflowSearch, parseWorkflowQuery, sortWorkflowCardsByReturnDate, workflowAge } from "@/lib/workflow-utils";
 
 type ModalState = { cardId: string } | null;
@@ -649,8 +649,18 @@ function CardModal({ onLinkAdded, board, cardId, onClose, onSave, onChanged, onL
     setCopiedLinkId(link.id);
     window.setTimeout(() => setCopiedLinkId((current) => current === link.id ? null : current), 1600);
   }
+  function announceDownload(url: string, report = "") {
+    const attempt = rawDownloadCount(url, true);
+    onNotice(`${report}Đang gửi yêu cầu tải lần ${attempt} đến DP Drive.`);
+  }
   async function syncRawSelection(download: boolean) {
     if (!card.dpSelectAlbumId || rawBusy) return;
+    const existingUrl = download && rawLink && dpDriveDownloadUrl(rawLink.url);
+    if (existingUrl && rawDownloadCount(existingUrl) === 0) {
+      announceDownload(existingUrl);
+      window.location.assign(existingUrl);
+      return;
+    }
     setRawBusy(true);
     try {
       const result = await rpc<RawReport & { url: string }>("createRawSelectionFolder", { albumId: card.dpSelectAlbumId });
@@ -669,7 +679,7 @@ function CardModal({ onLinkAdded, board, cardId, onClose, onSave, onChanged, onL
       }
       const downloadUrl = dpDriveDownloadUrl(result.url);
       if (!downloadUrl) throw new Error("Link RAW chọn không phải link thư mục Google Drive hợp lệ.");
-      onNotice(`${report} Đang gửi yêu cầu tải đến DP Drive.`);
+      announceDownload(downloadUrl, report + " ");
       window.location.assign(downloadUrl);
     } catch (error) {
       onError(error as Error);
@@ -729,7 +739,7 @@ function CardModal({ onLinkAdded, board, cardId, onClose, onSave, onChanged, onL
                     onError(new Error("Link RAW chọn không phải link thư mục Google Drive hợp lệ."));
                     return;
                   }
-                  onNotice("Đang gửi yêu cầu tải đến DP Drive.");
+                  announceDownload(downloadUrl);
                 }}>Tải</a>}
                 {(label.includes("sheet") || label.includes("raw")) && <button type="button" className="text-button" onClick={() => void copyLink(link)}><Copy size={13} />{copiedLinkId === link.id ? "Đã copy" : "Copy"}</button>}
               </div>
