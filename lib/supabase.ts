@@ -114,3 +114,11 @@ export async function removeAppRecord(collection: string, recordId: string, work
   const { error } = await query;
   if (error) throw new Error(`Không xóa được dữ liệu Supabase: ${error.message}`);
 }
+
+export async function insertAppRecordOnce(collection: string, recordId: string, payload: unknown, workspaceId: string) {
+  const { data, error } = await getSupabaseServer().from(APP_RECORDS_TABLE).upsert({
+    scope: "studio", collection, record_id: recordId, workspace_id: workspaceId, payload
+  }, { onConflict: "scope,collection,record_id", ignoreDuplicates: true }).select("record_id");
+  if (error) throw new Error(`Không lưu được lịch sử tải RAW: ${error.message}`);
+  return Boolean(data?.length);
+}

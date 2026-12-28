@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "crypto";
 import { albumSpreadsheetUrl, archiveAlbum, getGoogleApi, getWorkflowWorkspaceId, listAlbums, quoteSheet } from "@/lib/google";
 import type { Album, Selection, WorkflowActivity, WorkflowBoard, WorkflowCard, WorkflowCardLabel, WorkflowLabel, WorkflowLink, WorkflowList } from "@/lib/types";
-import { readAppRecords, removeAppRecord, saveAppRecord } from "@/lib/supabase";
+import { dpDriveDownloadUrl } from "@/lib/drive-handoff";
+import { insertAppRecordOnce, readAppRecords, removeAppRecord, saveAppRecord } from "@/lib/supabase";
 import { compareWorkflowDoneCards, workflowCardMatches } from "@/lib/workflow-utils";
 import { sendWorkflowMoveTelegram, sendWorkflowReturnDateTelegram } from "@/lib/telegram";
 
@@ -845,4 +846,34 @@ export async function notifyWorkflowReturnDates() {
     }
     return { checked: board.cards.length, sent, date: today };
   });
+}
+
+// Reserve each attempt with the app_records primary key across server instances.
+export async function requestRawDownload(payload: Record<string, unknown>) {
+  const workspaceId = getWorkflowWorkspaceId(workflowScope(payload));
+  const cardId = requiredText(payload.cardId, "Thẻ", 100);
+  const [card, links] = await Promise.all([
+    readWorkflowCard(workspaceId, cardId),
+    rows(TABS.links, workspaceId, { payloadIndex: 2, payloadEquals: cardId })
+  ]);
+  const link = links.map(row => linkFrom(row.values)).find(item => item.id === payload.linkId && item.label === "Link RAW chọn");
+  const url = link && dpDriveDownloadUrl(link.url);
+  if (!card || !url || url !== payload.url) throw new Error("Link RAW chọn không hợp lệ hoặc đã thay đổi. Hãy tải lại trang.");
+  const key = createHash("sha256").update(JSON.stringify([workspaceId, card.dpSelectAlbumId || cardId, url])).digest("hex");
+  const firstOnly = card.source === "dp_select" && card.dpSelectAlbumId && payload.synced !== true;
+  let attempt = 1;
+  if (!firstOnly) {
+    const history = await rows(TABS.activities, workspaceId, { payloadIndex: 6, payloadEquals: key });
+    for (const row of history) attempt = Math.max(attempt, position(row.values[5]) + 1);
+  }
+  for (let retry = 0; retry < 10; retry++, attempt++) {
+    const id = `raw-download-${key}-${attempt}`;
+    const activity: WorkflowActivity = {
+      id, workspaceId, cardId, activityType: "RAW_DOWNLOAD", description: `Đã yêu cầu tải RAW lần ${attempt}.`,
+      oldValue: String(attempt), newValue: key, actorId: "admin", actorName: "Quản trị", source: "manual", createdAt: now()
+    };
+    if (await insertAppRecordOnce(TABS.activities, id, activityValues(activity), workspaceId)) return { attempt };
+    if (firstOnly) return { attempt: 0 };
+  }
+  throw new Error("Có nhiều yêu cầu tải RAW cùng lúc. Vui lòng thử lại.");
 }

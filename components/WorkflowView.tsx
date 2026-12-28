@@ -13,7 +13,7 @@ import QuickLinks from "@/components/QuickLinks";
 import PhotoClassifier from "@/components/PhotoClassifier";
 import EnvironmentSwitcher from "@/components/EnvironmentSwitcher";
 import type { QuickLink, RawReport, StudioSettings, WorkflowBoard, WorkflowCard, WorkflowLabel, WorkflowLink, WorkflowList } from "@/lib/types";
-import { dpDriveDownloadUrl, rawDownloadCount } from "@/lib/drive-handoff";
+import { dpDriveDownloadUrl } from "@/lib/drive-handoff";
 import { compareWorkflowDoneCards, createWorkflowSearch, parseWorkflowQuery, sortWorkflowCardsByReturnDate, workflowAge } from "@/lib/workflow-utils";
 
 type ModalState = { cardId: string } | null;
@@ -649,20 +649,23 @@ function CardModal({ onLinkAdded, board, cardId, onClose, onSave, onChanged, onL
     setCopiedLinkId(link.id);
     window.setTimeout(() => setCopiedLinkId((current) => current === link.id ? null : current), 1600);
   }
-  function announceDownload(url: string, report = "") {
-    const attempt = rawDownloadCount(url, true);
+  async function sendRawDownload(url: string, synced = false, report = "") {
+    const { attempt } = await scopedRpc<{ attempt: number }>("requestRawDownload", {
+      cardId: card.id, linkId: rawLink?.id, url, synced
+    });
+    if (!attempt) return false;
     onNotice(`${report}Đang gửi yêu cầu tải lần ${attempt} đến DP Drive.`);
+    window.location.assign(url);
+    void onChanged();
+    return true;
   }
   async function syncRawSelection(download: boolean) {
-    if (!card.dpSelectAlbumId || rawBusy) return;
-    const existingUrl = download && rawLink && dpDriveDownloadUrl(rawLink.url);
-    if (existingUrl && rawDownloadCount(existingUrl) === 0) {
-      announceDownload(existingUrl);
-      window.location.assign(existingUrl);
-      return;
-    }
+    if (rawBusy) return;
     setRawBusy(true);
     try {
+      const existingUrl = download && rawLink && dpDriveDownloadUrl(rawLink.url);
+      if (existingUrl && await sendRawDownload(existingUrl)) return;
+      if (!card.dpSelectAlbumId) throw new Error("Link RAW chọn không phải link thư mục Google Drive hợp lệ.");
       const result = await rpc<RawReport & { url: string }>("createRawSelectionFolder", { albumId: card.dpSelectAlbumId });
       if (!rawLink) {
         await scopedRpc("createWorkflowLink", { cardId: card.id, label: "Link RAW chọn", url: result.url });
@@ -679,8 +682,7 @@ function CardModal({ onLinkAdded, board, cardId, onClose, onSave, onChanged, onL
       }
       const downloadUrl = dpDriveDownloadUrl(result.url);
       if (!downloadUrl) throw new Error("Link RAW chọn không phải link thư mục Google Drive hợp lệ.");
-      announceDownload(downloadUrl, report + " ");
-      window.location.assign(downloadUrl);
+      await sendRawDownload(downloadUrl, true, report + " ");
     } catch (error) {
       onError(error as Error);
     } finally { setRawBusy(false); }
@@ -725,22 +727,13 @@ function CardModal({ onLinkAdded, board, cardId, onClose, onSave, onChanged, onL
           {links.map((link) => {
             const label = link.label.toLowerCase();
             const isRaw = link === rawLink;
-            const downloadUrl = isRaw ? dpDriveDownloadUrl(link.url) : null;
             return <div key={link.id} className="workflow-link">
               <span className="workflow-link-main"><a href={link.url} target="_blank" rel="noopener noreferrer">{link.label}<ExternalLink size={13} /></a></span>
               <div className="workflow-link-actions">
                 {card.source === "dp_select" && link.label === "Sheet ảnh chọn" && <PhotoClassifier cardId={card.id} onNotice={onNotice} onError={onError} />}
-                {isRaw && canSyncRaw && <button type="button" className="text-button workflow-download-action" disabled={busy || rawBusy} onClick={() => void syncRawSelection(true)}>
-                  {rawBusy ? "Đang kiểm tra RAW…" : "Tải"}
+                {isRaw && <button type="button" className="text-button workflow-download-action" disabled={busy || rawBusy} onClick={() => void syncRawSelection(true)}>
+                  {rawBusy ? "Đang chuẩn bị tải…" : "Tải"}
                 </button>}
-                {isRaw && !canSyncRaw && <a className="text-button workflow-download-action" href={downloadUrl || "#"} onClick={(event) => {
-                  if (!downloadUrl) {
-                    event.preventDefault();
-                    onError(new Error("Link RAW chọn không phải link thư mục Google Drive hợp lệ."));
-                    return;
-                  }
-                  announceDownload(downloadUrl);
-                }}>Tải</a>}
                 {(label.includes("sheet") || label.includes("raw")) && <button type="button" className="text-button" onClick={() => void copyLink(link)}><Copy size={13} />{copiedLinkId === link.id ? "Đã copy" : "Copy"}</button>}
               </div>
             </div>;

@@ -25,6 +25,7 @@ import {
 import {
   createWorkflowCard,
   createWorkflowLabel,
+  requestRawDownload,
   createWorkflowLink,
   createWorkflowList,
   deleteWorkflowCard,
@@ -77,6 +78,7 @@ const adminActions = new Set([
   "updateWorkflowLabel",
   "deleteWorkflowLabel",
   "setWorkflowCardLabels",
+  "requestRawDownload",
   "createWorkflowLink",
   "updateWorkflowLink",
   "deleteWorkflowLink"
@@ -128,6 +130,7 @@ export async function POST(request: Request) {
       case "updateWorkflowLabel": data = await updateWorkflowLabel(payload); break;
       case "deleteWorkflowLabel": data = await deleteWorkflowLabel(payload); break;
       case "setWorkflowCardLabels": data = await setWorkflowCardLabels(payload); break;
+      case "requestRawDownload": data = await requestRawDownload(payload); break;
       case "createWorkflowLink": data = await createWorkflowLink(payload); break;
       case "updateWorkflowLink": data = await updateWorkflowLink(payload); break;
       case "deleteWorkflowLink": data = await deleteWorkflowLink(payload); break;
