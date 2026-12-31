@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Download, Focus, MessageSquare, Minus, Plus, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Focus, MessageSquare, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import {
   REVIEW_NOTE_LIMIT, REVIEW_REGION_LIMIT, hasReviewFeedback, reviewImageUrl, reviewPhotoPosition,
@@ -102,6 +102,10 @@ function ReviewGalleryPage({ albumId, round, folder, feedbackOnly, feedback, fee
     {!loading && !error && photos.length < total && <div className="load-more-action">
       <button className="secondary" type="button" onClick={() => void load(photos.length)}>Tải thêm ảnh</button>
     </div>}
+    {activeIndex !== null && photos.slice(activeIndex + 1, activeIndex + 3).map((photo) =>
+      <img hidden key={photo.id} alt="" fetchPriority="low" referrerPolicy="no-referrer"
+        src={reviewImageUrl(albumId, round, photo, admin, true)} />
+    )}
     {active && activeIndex !== null && <ReviewPhotoDialog
       photoId={active.id}
       title={active.name}
@@ -123,7 +127,7 @@ function ReviewImage({ albumId, round, photo, large, admin, onLoad, onError }: {
   const [failed, setFailed] = useState(false);
   if (failed) return <span className="review-photo-unavailable">Không tải được ảnh</span>;
   return <img src={reviewImageUrl(albumId, round, photo, admin, large)}
-    alt={photo.name} loading={large ? "eager" : "lazy"} decoding="async" draggable={false}
+    alt={photo.name} fetchPriority={large ? "high" : "auto"} loading={large ? "eager" : "lazy"} decoding="async" draggable={false}
     referrerPolicy="no-referrer" onLoad={(event) => onLoad?.(event.currentTarget)}
     onError={() => {
       setFailed(true);
@@ -265,7 +269,7 @@ function RegionEditor({ positionLabel, albumId, round, photo, admin, feedback = 
   const [loaded, setLoaded] = useState(false);
   const [aspect, setAspect] = useState(photo.width && photo.height ? photo.width / photo.height : 1);
   const [drawing, setDrawing] = useState(false);
-  const { viewport, frame, view, layout, zoomBy, reset, maxScale } = useReviewPhotoGestures({ active: loaded && !drawing, previous, next });
+  const { viewport, frame, view, layout } = useReviewPhotoGestures({ active: loaded && !drawing, previous, next });
   const [preview, setPreview] = useState<ReviewBox | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const drag = useRef<{ id: number; start: Point; bounds: DOMRect } | null>(null);
@@ -328,18 +332,20 @@ function RegionEditor({ positionLabel, albumId, round, photo, admin, feedback = 
 
   return <>
     <div className="review-dialog-header">
-      {admin ? <CopyPhotoTitle name={photo.name} /> : <h2 title={photo.name}>{photo.name}</h2>}
+      {admin ? <h2 className="review-photo-position" role="status">{positionLabel}</h2> : <h2 title={photo.name}>{photo.name}</h2>}
       <div className="review-draw-toolbar">
         {onEdit && drawButton}
-        <div className="review-zoom-controls" role="group" aria-label="Thu phóng ảnh">
-          <button type="button" className="secondary icon-button" aria-label="Thu nhỏ"
-            disabled={!loaded || view.scale === 1} onClick={() => zoomBy(-.5)}><Minus size={18} aria-hidden="true" /></button>
-          <button type="button" className="secondary review-zoom-reset" aria-label="Về kích thước ban đầu"
-            disabled={view.scale === 1} onClick={reset}>{Math.round(view.scale * 100)}%</button>
-          <button type="button" className="secondary icon-button" aria-label="Phóng to"
-            disabled={!loaded || view.scale === maxScale} onClick={() => zoomBy(.5)}><Plus size={18} aria-hidden="true" /></button>
+        <div className="review-navigation" role="group" aria-label="Chuyển ảnh">
+          <button type="button" className="secondary icon-button"
+            aria-label="Ảnh trước" aria-keyshortcuts="ArrowLeft" disabled={drawing || !previous} onClick={previous}>
+            <ChevronLeft size={20} aria-hidden="true" />
+          </button>
+          <button type="button" className="secondary icon-button"
+            aria-label="Ảnh tiếp theo" aria-keyshortcuts="ArrowRight" disabled={drawing || !next} onClick={next}>
+            <ChevronRight size={20} aria-hidden="true" />
+          </button>
         </div>
-        {positionLabel && <span className="review-photo-position" role="status">{positionLabel}</span>}
+        {admin && <CopyPhotoTitle name={photo.name} />}
         {gestureHint && <div className="review-toolbar-hint">{gestureHint}</div>}
       </div>
       <button type="button" className="secondary review-dialog-close" onClick={onClose}>{onEdit ? "Xong" : "Đóng"}</button>
@@ -347,16 +353,6 @@ function RegionEditor({ positionLabel, albumId, round, photo, admin, feedback = 
     <div className={onEdit ? "review-editor editable" : "review-editor"}>
       <div className="review-editor-stage">
         <div className="review-image-stage">
-          {!drawing && <>
-            <button type="button" className="secondary icon-button review-image-nav previous"
-              aria-label="Ảnh trước" aria-keyshortcuts="ArrowLeft" disabled={!previous} onClick={previous}>
-              <ChevronLeft size={20} aria-hidden="true" />
-            </button>
-            <button type="button" className="secondary icon-button review-image-nav next"
-              aria-label="Ảnh tiếp theo" aria-keyshortcuts="ArrowRight" disabled={!next} onClick={next}>
-              <ChevronRight size={20} aria-hidden="true" />
-            </button>
-          </>}
           <div ref={viewport} className={`review-image-window${drawing ? " drawing" : view.scale > 1 ? " zoomed" : ""}`}
             style={{ "--review-aspect": aspect, "--review-zoom": view.scale,
               "--review-region-number-size": `${regionNumberSize}px` } as React.CSSProperties}>

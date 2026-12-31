@@ -62,14 +62,6 @@ export function useReviewPhotoGestures({ active, previous, next }: {
     setView(view);
   }
 
-  function zoomBy(change: number) {
-    const box = viewport.current?.getBoundingClientRect();
-    const image = frame.current?.getBoundingClientRect();
-    if (!box || !image) return;
-    const center = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-    update(zoomAt(current.current, current.current.scale + change, center, center, box, image));
-  }
-
   useEffect(() => {
     const element = viewport.current;
     const image = frame.current;
@@ -222,5 +214,5 @@ export function useReviewPhotoGestures({ active, previous, next }: {
     };
   }, [active]);
 
-  return { viewport, frame, view, layout, zoomBy, reset: () => update(fitted), maxScale };
+  return { viewport, frame, view, layout };
 }

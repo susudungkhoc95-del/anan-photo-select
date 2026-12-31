@@ -1243,10 +1243,10 @@ body:has(.client-page) .review-folder-buttons button[aria-pressed="true"] {
   font-size: 13px; color: var(--muted);
 }
 .review-draw-short-label { display: none; }
-.review-zoom-controls { display: flex; align-items: center; gap: 4px; }
-.review-zoom-reset { min-width: 62px; min-height: 42px; padding-inline: 6px; font-variant-numeric: tabular-nums; }
+.review-navigation { display: flex; align-items: center; gap: 4px; }
 .review-gesture-hint { margin: 0; padding-inline: 8px; font-size: 12px; color: var(--muted); text-align: center; }
-.review-photo-position { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.review-dialog-header .review-photo-position { white-space: normal; font-variant-numeric: tabular-nums; }
+.review-draw-toolbar h2 { font-size: 14px; width: min(23vw, 260px); }
 .review-toolbar-hint { display: contents; }
 .review-mouse-hint, .review-touch-hint, .review-notes-hint { display: none; }
 @media (pointer: fine) { .review-mouse-hint { display: block; } }
@@ -1255,13 +1255,6 @@ body:has(.client-page) .review-folder-buttons button[aria-pressed="true"] {
   position: relative; isolation: isolate; display: grid; place-items: center;
   width: 100%; min-height: 0;
 }
-.review-photo-dialog .review-image-stage .review-image-nav {
-  position: absolute; z-index: 1; top: 50%; transform: translateY(-50%);
-  width: 44px; height: 44px; border-color: rgba(255, 255, 255, .45);
-  color: #fff; background: rgba(7, 21, 39, .8);
-}
-.review-image-nav.previous { left: max(8px, env(safe-area-inset-left)); }
-.review-image-nav.next { right: max(8px, env(safe-area-inset-right)); }
 .review-image-window {
   --review-image-height: 53dvh;
   width: min(100%, calc(var(--review-aspect) * var(--review-image-height)));
@@ -1375,9 +1368,9 @@ body:has(.client-page) .review-folder-buttons button[aria-pressed="true"] {
 @media (max-width: 780px) {
   .review-admin-layout, .review-editor { grid-template-columns: minmax(0, 1fr); }
   .review-admin .review-dialog-header { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+  .review-admin .review-draw-toolbar h2 { width: calc(100% - 104px); }
   .review-admin .review-dialog-close { grid-area: 1 / 2; }
   .review-admin .review-draw-toolbar { grid-column: 1 / -1; justify-content: center; flex-wrap: wrap; gap: 4px 10px; }
-  .review-photo-position { font-size: 12px; white-space: normal; text-align: center; }
   .review-editor-notes { overflow: visible; }
   .review-toolbar-hint { display: none; }
   .review-notes-hint { display: block; }
@@ -1395,8 +1388,6 @@ body:has(.client-page) .review-folder-buttons button[aria-pressed="true"] {
 }
 
 @media (max-width: 600px), (max-height: 500px) and (any-pointer: coarse) {
-  .review-photo-dialog .review-image-stage .review-image-nav { opacity: .3; }
-  .review-photo-dialog .review-image-stage .review-image-nav:disabled { opacity: .15; }
   .photo-review-client .review-photo-dialog[open] { display: block; }
   .photo-review-client .review-photo-dialog {
     --review-header-height: calc(55px + env(safe-area-inset-top));
@@ -1404,14 +1395,14 @@ body:has(.client-page) .review-folder-buttons button[aria-pressed="true"] {
     border: 0; border-radius: 0; scroll-padding-top: calc(var(--review-header-height) + 8px);
   }
   .photo-review-client .review-dialog-header {
-    position: sticky; top: 0; z-index: 3; gap: 6px; margin: 0;
+    position: sticky; top: 0; z-index: 3; gap: 6px; margin: 0; grid-template-columns: minmax(0, 1fr) auto auto;
     padding: calc(5px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 5px max(8px, env(safe-area-inset-left));
     background: #f4f8ff; border-bottom: 1px solid var(--line);
   }
   .photo-review-client .review-dialog-header h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
   .photo-review-client .review-dialog-header button { min-height: 44px; padding: 0 8px; font-size: 13px; }
   .photo-review-client .review-draw-short-label { display: block; }
-  .photo-review-client :is(.review-draw-label, .review-zoom-controls, .review-toolbar-hint) { display: none; }
+  .photo-review-client :is(.review-draw-label, .review-toolbar-hint) { display: none; }
   .photo-review-client .review-draw-toolbar button { gap: 4px; }
   .photo-review-client .review-editor { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .photo-review-client .review-editor-stage { border-radius: 0; }
