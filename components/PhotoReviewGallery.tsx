@@ -332,7 +332,7 @@ function RegionEditor({ positionLabel, albumId, round, photo, admin, feedback = 
 
   return <>
     <div className="review-dialog-header">
-      {admin ? <h2 className="review-photo-position" role="status">{positionLabel}</h2> : <h2 title={photo.name}>{photo.name}</h2>}
+      {admin ? <span className="review-photo-position" role="status">{positionLabel}</span> : <h2 title={photo.name}>{photo.name}</h2>}
       <div className="review-draw-toolbar">
         {onEdit && drawButton}
         <div className="review-navigation" role="group" aria-label="Chuyển ảnh">
@@ -340,12 +340,12 @@ function RegionEditor({ positionLabel, albumId, round, photo, admin, feedback = 
             aria-label="Ảnh trước" aria-keyshortcuts="ArrowLeft" disabled={drawing || !previous} onClick={previous}>
             <ChevronLeft size={20} aria-hidden="true" />
           </button>
+          {admin && <CopyPhotoTitle name={photo.name} />}
           <button type="button" className="secondary icon-button"
             aria-label="Ảnh tiếp theo" aria-keyshortcuts="ArrowRight" disabled={drawing || !next} onClick={next}>
             <ChevronRight size={20} aria-hidden="true" />
           </button>
         </div>
-        {admin && <CopyPhotoTitle name={photo.name} />}
         {gestureHint && <div className="review-toolbar-hint">{gestureHint}</div>}
       </div>
       <button type="button" className="secondary review-dialog-close" onClick={onClose}>{onEdit ? "Xong" : "Đóng"}</button>
