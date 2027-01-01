@@ -77,10 +77,14 @@ async function sharedPreview(key: string, photo: Photo, width: number) {
   }
 }
 
+export function reviewPreviewKey(photo: Photo, width: 600 | 2400) {
+  return JSON.stringify(["review-webp85-v1", photo.id, photo.driveRevisionId, photo.driveSha256, width]);
+}
+
 // Only call after resolving the authorized photo from the stored review round.
 export async function reviewPreview(photo: Photo, width: 600 | 2400, signal: AbortSignal) {
   if (!photo.driveRevisionId) return limitedRender(photo, width, signal);
-  const key = JSON.stringify(["review-webp85-v1", photo.id, photo.driveRevisionId, photo.driveSha256, width]);
+  const key = reviewPreviewKey(photo, width);
   const cached = hot.get(key);
   if (cached) {
     hot.delete(key);

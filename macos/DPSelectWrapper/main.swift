@@ -9,6 +9,7 @@ private let vercelWorkflowURL = URL(string: "https://ananstudio.vercel.app/workf
 private let vercelShowURL = URL(string: "https://ananstudio.vercel.app/show")!
 
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindowDelegate {
+  var preparingReview = false
   private var window: NSWindow?
   // Keep every tab alive explicitly. Relying only on AppKit's tab group can
   // leave a released window behind when one tab is closed.
@@ -150,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     let fileMenuItem = NSMenuItem()
     let fileMenu = NSMenu(title: "Tệp")
+    fileMenu.addItem(withTitle: "Tạo ảnh xem trước DP Review…", action: #selector(prepareReviewPhotos(_:)), keyEquivalent: "").target = self
     let renderMenu = NSMenu(title: "Render")
     renderMenu.addItem(NSMenuItem(title: "DP Select", action: #selector(openSelectTab(_:)), keyEquivalent: "t"))
     renderMenu.addItem(NSMenuItem(title: "DP Workflow", action: #selector(openWorkflowTab(_:)), keyEquivalent: "T"))

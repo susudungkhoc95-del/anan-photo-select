@@ -1,12 +1,12 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, Download, Focus, MessageSquare, Trash2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import {
   REVIEW_NOTE_LIMIT, REVIEW_REGION_LIMIT, hasReviewFeedback, reviewImageUrl, reviewPhotoPosition,
   type ReviewBox, type ReviewFeedback, type ReviewPage, type ReviewPhotoFeedback
 } from "@/lib/photo-review-types";
-import type { Photo } from "@/lib/types";
+import type { ReviewPhoto as Photo } from "@/lib/photo-review-types";
 import { reviewRequest } from "@/components/photo-review-api";
 import { useReviewPhotoGestures, type ReviewPhotoLayout } from "@/components/useReviewPhotoGestures";
 
@@ -111,8 +111,6 @@ function ReviewGalleryPage({ albumId, round, folder, feedbackOnly, feedback, fee
     {!loading && !error && photos.length < total && <div className="load-more-action">
       <button className="secondary" type="button" onClick={() => void load(photos.length)}>Tải thêm ảnh</button>
     </div>}
-    {!admin && activeIndex !== null && photos[activeIndex + 1]?.driveRevisionId && <PreloadNextPhoto
-      src={reviewImageUrl(albumId, round, photos[activeIndex + 1], admin, true)} />}
     {active && activeIndex !== null && <ReviewPhotoDialog
       photoId={active.id}
       title={active.name}
@@ -127,31 +125,69 @@ function ReviewGalleryPage({ albumId, round, folder, feedbackOnly, feedback, fee
   </>;
 }
 
-function PreloadNextPhoto({ src }: { src: string }) {
-  const [ready, setReady] = useState("");
-  useEffect(() => {
-    // Skip speculative renders when quickly stepping through a gallery.
-    const timer = window.setTimeout(() => {
-      if (!document.hidden) setReady(src);
-    }, 800);
-    return () => window.clearTimeout(timer);
-  }, [src]);
-  return ready === src ? <img hidden alt="" fetchPriority="low" referrerPolicy="no-referrer" src={src} /> : null;
+function useImageSource(albumId: string, round: number, photo: Photo, admin: boolean | undefined,
+  large: boolean, active: boolean, retry: boolean) {
+  return useMemo(() => {
+    if (!active) return;
+    const local = reviewImageUrl(albumId, round, photo, admin, large);
+    const edge = large ? photo.preview?.large : photo.preview?.small;
+    if (!photo.preview || !edge) return local;
+    if (retry) return local + "&fill=1";
+    // Renew stale links only when a tile enters view or the user zooms.
+    return photo.preview.expires * 1000 <= Date.now() + 5000 ? local + "&renew=1" : edge;
+  }, [albumId, round, photo, admin, large, active, retry]);
 }
 
-function ReviewImage({ albumId, round, photo, expanded, admin, onLoad, onError }: {
-  albumId: string; round: number; photo: Photo; expanded?: boolean; admin?: boolean;
+function ReviewImage({ albumId, round, photo, expanded, admin, zoomed, onLoad, onError }: {
+  albumId: string; round: number; photo: Photo; expanded?: boolean; admin?: boolean; zoomed?: boolean;
   onLoad?: (image: HTMLImageElement) => void; onError?: () => void;
 }) {
+  const image = useRef<HTMLImageElement>(null);
+  const [near, setNear] = useState(Boolean(expanded));
   const [failed, setFailed] = useState(false);
+  const [fallback, setFallback] = useState(false);
+  const [detail, setDetail] = useState(false);
+  const [detailFailed, setDetailFailed] = useState(false);
+  const [detailFallback, setDetailFallback] = useState(false);
+
+  useEffect(() => {
+    if (near || !image.current) return;
+    if (typeof IntersectionObserver === "undefined") return setNear(true);
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        observer.disconnect();
+        setNear(true);
+      }
+    }, { rootMargin: "220px 0px" });
+    observer.observe(image.current);
+    return () => observer.disconnect();
+  }, [near]);
+
+  // Keep the small image mounted while the detailed layer loads or fails.
+  useEffect(() => {
+    if (zoomed && !admin) setDetail(true);
+  }, [zoomed, admin]);
+
+  const small = useImageSource(albumId, round, photo, admin, false, near, fallback);
+  const large = useImageSource(albumId, round, photo, admin, true, detail, detailFallback);
   if (failed) return <span className="review-photo-unavailable">Không tải được ảnh</span>;
-  return <img src={reviewImageUrl(albumId, round, photo, admin, expanded && !admin)}
-    alt={photo.name} fetchPriority={expanded ? "high" : "auto"} loading={expanded ? "eager" : "lazy"} decoding="async" draggable={false}
-    referrerPolicy="no-referrer" onLoad={(event) => onLoad?.(event.currentTarget)}
-    onError={() => {
-      setFailed(true);
-      onError?.();
-    }} />;
+  return <>
+    <img ref={image} src={small}
+      alt={near ? photo.name : ""} fetchPriority={expanded ? "high" : "auto"} decoding="async" draggable={false}
+      referrerPolicy="no-referrer" onLoad={(event) => onLoad?.(event.currentTarget)}
+      onError={() => {
+        if (photo.preview && !fallback) return setFallback(true);
+        setFailed(true);
+        onError?.();
+      }} />
+    {detail && !detailFailed && <img style={{ position: "absolute", inset: 0, pointerEvents: "none", visibility: "hidden" }}
+      src={large} alt="" decoding="async" draggable={false} referrerPolicy="no-referrer"
+      onLoad={event => { event.currentTarget.style.visibility = "visible"; }}
+      onError={() => {
+        if (photo.preview?.large && !detailFallback) setDetailFallback(true);
+        else setDetailFailed(true);
+      }} />}
+  </>;
 }
 
 function ReviewPhotoDialog({ photoId, title, onClose, previous, next, children }: {
@@ -384,7 +420,7 @@ function RegionEditor({ autoCopy, positionLabel, albumId, round, photo, admin, f
               "--review-region-number-size": `${regionNumberSize}px` } as React.CSSProperties}>
             <div ref={frame} className="review-image-frame">
               <div className="review-image-plane" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
-                <ReviewImage albumId={albumId} round={round} photo={photo} expanded admin={admin}
+                <ReviewImage albumId={albumId} round={round} photo={photo} expanded admin={admin} zoomed={view.scale > 1}
                   onLoad={(image) => {
                     if (!image.naturalWidth || !image.naturalHeight) return;
                     setAspect(image.naturalWidth / image.naturalHeight);

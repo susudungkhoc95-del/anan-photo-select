@@ -28,7 +28,8 @@ export type ReviewRound = Omit<ReviewRoundSummary, "folderUrl"> & {
   feedback: ReviewFeedback;
 };
 
-export type ReviewPage = { photos: Photo[]; total: number; feedbackTotal?: number };
+export type ReviewPhoto = Photo & { preview?: { small: string; large?: string; expires: number } };
+export type ReviewPage = { photos: ReviewPhoto[]; total: number; feedbackTotal?: number };
 
 export function reviewImageUrl(albumId: string, round: number, photo: Photo, admin = false, large = false) {
   const query = new URLSearchParams({ albumId, round: String(round), photoId: photo.id });

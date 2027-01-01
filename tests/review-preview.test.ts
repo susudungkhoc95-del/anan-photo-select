@@ -139,9 +139,34 @@ it("shares only concurrent round reads and checks the latest round again after c
   const url = reviewImageUrl(album, 1, current);
   const results = await Promise.all(Array.from({ length: 8 }, () => GET(request(url))));
   expect(results.map(result => result.status)).toEqual(Array(8).fill(200));
+  expect(db.record).toHaveBeenCalledOnce();
   expect(db.latest).toHaveBeenCalledOnce();
   expect(db.download).toHaveBeenCalledOnce();
   select(2, current);
   expect((await GET(request(url))).status).toBe(404);
   expect(db.latest).toHaveBeenCalledTimes(2);
+});
+
+it("revalidates only the authorized size and revision without fetching bytes on a cold worker", async () => {
+  const current = { ...photo, driveRevisionId: "etag" };
+  select(1, current);
+  const original = await bytes("orange");
+  db.download.mockImplementation(async () => file(original));
+  const url = reviewImageUrl(album, 1, current);
+  const first = await GET(request(url));
+  const tag = first.headers.get("etag");
+  expect(tag).toBeTruthy();
+  const conditional = (path: string) => new Request(request(path), { headers: { "If-None-Match": tag! } });
+  db.cache.clear();
+  vi.resetModules();
+  const { GET: coldGet } = await import("@/app/api/review/image/route");
+  const result = await coldGet(conditional(url));
+  expect(result.status).toBe(304);
+  expect(result.body).toBeNull();
+  expect(db.download).toHaveBeenCalledOnce();
+  expect((await coldGet(conditional(url + "&large=1"))).status).toBe(200);
+  db.admin.mockResolvedValue(false);
+  expect((await coldGet(conditional(url + "&admin=1"))).status).toBe(403);
+  select(1, { ...current, driveRevisionId: "new" });
+  expect((await coldGet(conditional(url))).status).toBe(404);
 });

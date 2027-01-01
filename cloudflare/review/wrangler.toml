@@ -1,0 +1,7 @@
+name = "dp-review-preview"
+main = "worker.mjs"
+compatibility_date = "2026-01-01"
+
+[[r2_buckets]]
+binding = "PREVIEWS"
+bucket_name = "dp-review-previews"

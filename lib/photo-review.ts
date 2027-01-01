@@ -1,3 +1,4 @@
+import { withPreviewLinks } from "@/lib/review-edge";
 import { randomUUID } from "node:crypto";
 import { extractFolderId, getGoogleApi, scanFolder } from "@/lib/google";
 import {
@@ -242,7 +243,7 @@ export async function reviewPhotoPage(payload: Payload, admin: boolean) {
     (!payload.feedbackOnly || (feedbackPhotoIds?.has(photo.id) ?? hasReviewFeedback(round.feedback[photo.id])))
   );
   const offset = typeof payload.offset === "number" && Number.isSafeInteger(payload.offset) ? Math.max(0, payload.offset) : 0;
-  const page = { photos: photos.slice(offset, offset + PAGE_SIZE), total: photos.length };
+  const page = { photos: photos.slice(offset, offset + PAGE_SIZE).map(photo => withPreviewLinks(photo, admin)), total: photos.length };
   if (!admin || payload.feedbackOnly) return page;
   // Count across the entire folder, including photos outside the current page.
   const feedbackTotal = photos.reduce((count, photo) => count + Number(hasReviewFeedback(round.feedback[photo.id])), 0);
