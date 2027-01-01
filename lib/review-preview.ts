@@ -31,7 +31,7 @@ async function render(photo: Photo, width: number, signal: AbortSignal): Promise
     const { default: sharp } = await import("sharp");
     const bytes = await sharp(original).rotate()
       .resize({ width, height: width, fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 85 }).toBuffer();
+      .webp({ quality: 85, effort: 1 }).toBuffer();
     return { bytes, type: "image/webp", processed: true };
   } catch {
     const type = file.headers instanceof Headers ? file.headers.get("content-type") : file.headers["content-type"];
@@ -62,14 +62,14 @@ async function sharedPreview(key: string, photo: Photo, width: number) {
   let rendered: Promise<Preview> | undefined;
   const generate = () => rendered ??= limitedRender(photo, width, signal);
   try {
+    // The key pins the Drive revision, so age alone never requires another render.
     const encoded = await unstable_cache(async () => {
       const result = await generate();
       // Keep the serialized base64 value below the Next data cache entry limit.
       // A rejection skips persistence. Never store a fallback original.
       if (!result.processed || result.bytes.length > 1_400_000) throw new Error("Skip preview persistence");
       return result.bytes.toString("base64");
-    }, [key], { revalidate: 86400 })();
-    // A stale hit may also have started background revalidation. Serve the verified cached bytes.
+    }, [key], { revalidate: false })();
     return { bytes: Buffer.from(encoded, "base64"), type: "image/webp", processed: true };
   } catch {
     // Cache unavailable, oversized result or render error: reuse the same promise, even on failure.

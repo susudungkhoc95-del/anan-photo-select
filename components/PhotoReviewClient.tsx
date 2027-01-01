@@ -81,7 +81,7 @@ function ClientRound({ album, initialRound }: { album: ReviewAlbum; initialRound
         checking = false;
       }
     }
-    const timer = window.setInterval(syncDownload, 15_000);
+    const timer = window.setInterval(syncDownload, 60_000);
     document.addEventListener("visibilitychange", syncDownload);
     return () => {
       controller.abort();

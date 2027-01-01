@@ -111,10 +111,8 @@ function ReviewGalleryPage({ albumId, round, folder, feedbackOnly, feedback, fee
     {!loading && !error && photos.length < total && <div className="load-more-action">
       <button className="secondary" type="button" onClick={() => void load(photos.length)}>Tải thêm ảnh</button>
     </div>}
-    {activeIndex !== null && photos.slice(activeIndex + 1, activeIndex + 3).map((photo) =>
-      <img hidden key={photo.id} alt="" fetchPriority="low" referrerPolicy="no-referrer"
-        src={reviewImageUrl(albumId, round, photo, admin, true)} />
-    )}
+    {!admin && activeIndex !== null && photos[activeIndex + 1]?.driveRevisionId && <PreloadNextPhoto
+      src={reviewImageUrl(albumId, round, photos[activeIndex + 1], admin, true)} />}
     {active && activeIndex !== null && <ReviewPhotoDialog
       photoId={active.id}
       title={active.name}
@@ -129,14 +127,26 @@ function ReviewGalleryPage({ albumId, round, folder, feedbackOnly, feedback, fee
   </>;
 }
 
-function ReviewImage({ albumId, round, photo, large, admin, onLoad, onError }: {
-  albumId: string; round: number; photo: Photo; large?: boolean; admin?: boolean;
+function PreloadNextPhoto({ src }: { src: string }) {
+  const [ready, setReady] = useState("");
+  useEffect(() => {
+    // Skip speculative renders when quickly stepping through a gallery.
+    const timer = window.setTimeout(() => {
+      if (!document.hidden) setReady(src);
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [src]);
+  return ready === src ? <img hidden alt="" fetchPriority="low" referrerPolicy="no-referrer" src={src} /> : null;
+}
+
+function ReviewImage({ albumId, round, photo, expanded, admin, onLoad, onError }: {
+  albumId: string; round: number; photo: Photo; expanded?: boolean; admin?: boolean;
   onLoad?: (image: HTMLImageElement) => void; onError?: () => void;
 }) {
   const [failed, setFailed] = useState(false);
   if (failed) return <span className="review-photo-unavailable">Không tải được ảnh</span>;
-  return <img src={reviewImageUrl(albumId, round, photo, admin, large)}
-    alt={photo.name} fetchPriority={large ? "high" : "auto"} loading={large ? "eager" : "lazy"} decoding="async" draggable={false}
+  return <img src={reviewImageUrl(albumId, round, photo, admin, expanded && !admin)}
+    alt={photo.name} fetchPriority={expanded ? "high" : "auto"} loading={expanded ? "eager" : "lazy"} decoding="async" draggable={false}
     referrerPolicy="no-referrer" onLoad={(event) => onLoad?.(event.currentTarget)}
     onError={() => {
       setFailed(true);
@@ -285,7 +295,7 @@ function RegionEditor({ autoCopy, positionLabel, albumId, round, photo, admin, f
   const [loaded, setLoaded] = useState(false);
   const [aspect, setAspect] = useState(photo.width && photo.height ? photo.width / photo.height : 1);
   const [drawing, setDrawing] = useState(false);
-  const { viewport, frame, view, layout } = useReviewPhotoGestures({ active: loaded && !drawing, previous, next });
+  const { viewport, frame, view, layout } = useReviewPhotoGestures({ active: loaded && !drawing, zoomEnabled: !admin, previous, next });
   const [preview, setPreview] = useState<ReviewBox | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const drag = useRef<{ id: number; start: Point; bounds: DOMRect } | null>(null);
@@ -374,7 +384,7 @@ function RegionEditor({ autoCopy, positionLabel, albumId, round, photo, admin, f
               "--review-region-number-size": `${regionNumberSize}px` } as React.CSSProperties}>
             <div ref={frame} className="review-image-frame">
               <div className="review-image-plane" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
-                <ReviewImage albumId={albumId} round={round} photo={photo} large admin={admin}
+                <ReviewImage albumId={albumId} round={round} photo={photo} expanded admin={admin}
                   onLoad={(image) => {
                     if (!image.naturalWidth || !image.naturalHeight) return;
                     setAspect(image.naturalWidth / image.naturalHeight);

@@ -46,8 +46,8 @@ function zoomAt(view: View, scale: number, start: Point, end: Point, bounds: DOM
   }, bounds, image);
 }
 
-export function useReviewPhotoGestures({ active, previous, next }: {
-  active: boolean; previous?: () => void; next?: () => void;
+export function useReviewPhotoGestures({ active, zoomEnabled, previous, next }: {
+  active: boolean; zoomEnabled: boolean; previous?: () => void; next?: () => void;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -89,6 +89,7 @@ export function useReviewPhotoGestures({ active, previous, next }: {
     function start(event: TouchEvent) {
       if (event.touches.length >= 2) {
         lastTap = null;
+        if (!zoomEnabled) return cancel();
         gesture = { kind: "pinch", ...pinch(event.touches), view: current.current };
         return;
       }
@@ -136,6 +137,7 @@ export function useReviewPhotoGestures({ active, previous, next }: {
       const previousGesture = gesture;
       gesture = null;
       if (event.touches.length >= 2) {
+        if (!zoomEnabled) return cancel();
         gesture = { kind: "pinch", ...pinch(event.touches), view: current.current };
         return;
       }
@@ -154,7 +156,7 @@ export function useReviewPhotoGestures({ active, previous, next }: {
         lastTap = null;
         return;
       }
-      if (previousGesture.time === null || previousGesture.moved || Math.hypot(dx, dy) > 10 ||
+      if (!zoomEnabled || previousGesture.time === null || previousGesture.moved || Math.hypot(dx, dy) > 10 ||
           event.timeStamp - previousGesture.time > 300) {
         lastTap = null;
         return;
@@ -203,7 +205,7 @@ export function useReviewPhotoGestures({ active, previous, next }: {
     });
     resize.observe(element);
     resize.observe(image);
-    element.addEventListener("wheel", wheel, { passive: false });
+    if (zoomEnabled) element.addEventListener("wheel", wheel, { passive: false });
     element.addEventListener("touchstart", start, { passive: true });
     element.addEventListener("touchmove", move, { passive: false });
     element.addEventListener("touchend", end, { passive: true });
@@ -224,7 +226,7 @@ export function useReviewPhotoGestures({ active, previous, next }: {
       element.removeEventListener("pointerup", mouseEnd);
       element.removeEventListener("lostpointercapture", mouseEnd);
     };
-  }, [active]);
+  }, [active, zoomEnabled]);
 
   return { viewport, frame, view, layout };
 }

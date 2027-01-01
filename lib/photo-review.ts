@@ -249,9 +249,26 @@ export async function reviewPhotoPage(payload: Payload, admin: boolean) {
   return { ...page, feedbackTotal };
 }
 
+// Concurrent thumbnails share one read of the full round. Never retain a completed
+// lookup or share an admin's historical round with a client.
+const pendingPhotoRounds = new Map<string, Promise<StoredRound>>();
+
+async function readPhotoRound(albumId: string, number?: number) {
+  const key = number === undefined ? albumId : `${albumId}:${number}`;
+  const pending = pendingPhotoRounds.get(key);
+  if (pending) return pending;
+  const request = getRound(albumId, number);
+  pendingPhotoRounds.set(key, request);
+  try {
+    return await request;
+  } finally {
+    pendingPhotoRounds.delete(key);
+  }
+}
+
 export async function assertReviewPhoto(albumId: string, roundNumber: number, photoId: string, admin: boolean) {
   if (!/^[\w-]{36}$/.test(albumId)) throw new ReviewError("Không tìm thấy album.", 404);
-  const round = await getRound(albumId, admin ? roundNumber : undefined);
+  const round = await readPhotoRound(albumId, admin ? roundNumber : undefined);
   const photo = round.number === roundNumber && round.photos.find((item) => item.id === photoId);
   if (!photo) throw new ReviewError("Không tìm thấy ảnh trong vòng duyệt.", 404);
   return photo;

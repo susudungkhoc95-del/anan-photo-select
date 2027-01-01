@@ -131,3 +131,17 @@ it("reuses the shared processed preview on a fresh worker after checking album a
   expect(db.latest).toHaveBeenCalledTimes(2);
   expect(db.record).toHaveBeenCalledTimes(2);
 });
+
+it("shares only concurrent round reads and checks the latest round again after completion", async () => {
+  const current = { ...photo, driveRevisionId: "burst" };
+  select(1, current);
+  db.download.mockResolvedValueOnce(file(await bytes("pink")));
+  const url = reviewImageUrl(album, 1, current);
+  const results = await Promise.all(Array.from({ length: 8 }, () => GET(request(url))));
+  expect(results.map(result => result.status)).toEqual(Array(8).fill(200));
+  expect(db.latest).toHaveBeenCalledOnce();
+  expect(db.download).toHaveBeenCalledOnce();
+  select(2, current);
+  expect((await GET(request(url))).status).toBe(404);
+  expect(db.latest).toHaveBeenCalledTimes(2);
+});
