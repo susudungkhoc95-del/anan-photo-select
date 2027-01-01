@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, Download, Focus, MessageSquare, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import {
   REVIEW_NOTE_LIMIT, REVIEW_REGION_LIMIT, hasReviewFeedback, reviewImageUrl, reviewPhotoPosition,
   type ReviewBox, type ReviewFeedback, type ReviewPage, type ReviewPhotoFeedback
@@ -39,6 +39,7 @@ function ReviewGalleryPage({ albumId, round, folder, feedbackOnly, feedback, fee
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [copyIndex, setCopyIndex] = useState<number | null>(null);
   const controller = useRef<AbortController | null>(null);
 
   async function load(offset: number, openFrom?: number) {
@@ -70,11 +71,19 @@ function ReviewGalleryPage({ albumId, round, folder, feedbackOnly, feedback, fee
   }, []);
 
   const active = activeIndex === null ? null : photos[activeIndex];
-  const closePhoto = () => setActiveIndex(null);
-  const previous = activeIndex !== null && activeIndex > 0 ? () => setActiveIndex(activeIndex - 1) : undefined;
+  const closePhoto = () => {
+    setCopyIndex(null);
+    setActiveIndex(null);
+  };
+  function navigate(index: number, copy = false) {
+    setCopyIndex(admin && copy ? index : null);
+    if (index < photos.length) setActiveIndex(index);
+    else if (activeIndex !== null) void load(index, activeIndex);
+  }
+  const previous = activeIndex !== null && activeIndex > 0 ? (copy?: boolean) => navigate(activeIndex - 1, copy) : undefined;
   const next = activeIndex === null ? undefined
-    : activeIndex + 1 < photos.length ? () => setActiveIndex(activeIndex + 1)
-    : photos.length < total && !loading ? () => void load(photos.length, activeIndex) : undefined;
+    : activeIndex + 1 < photos.length || (photos.length < total && !loading)
+      ? (copy?: boolean) => navigate(activeIndex + 1, copy) : undefined;
   return <>
     <p className="hint">Đang hiển thị {photos.length} / {total} ảnh</p>
     <div className="photos review-photo-grid">
@@ -113,7 +122,7 @@ function ReviewGalleryPage({ albumId, round, folder, feedbackOnly, feedback, fee
       next={next}
       onClose={closePhoto}>
       <RegionEditor positionLabel={admin ? reviewPhotoPosition(activeIndex, total, feedbackOnly, feedbackTotal) : undefined}
-        key={active.id} albumId={albumId} round={round} photo={active} admin={admin}
+        key={active.id} autoCopy={copyIndex === activeIndex} albumId={albumId} round={round} photo={active} admin={admin}
         previous={previous} next={next} onClose={closePhoto} feedback={feedback[active.id]} onEdit={onEdit && ((item) => onEdit(active.id, item))}
         notice={<>{notice}{error && <p className="review-error" role="alert">{error}</p>}</>} />
     </ReviewPhotoDialog>}
@@ -236,7 +245,13 @@ export async function copyReviewPhotoName(name: string) {
   }
 }
 
-function CopyPhotoTitle({ name }: { name: string }) {
+function CopyPhotoTitle({ name, autoCopy }: { name: string; autoCopy: boolean }) {
+  const copied = useRef(false);
+  useLayoutEffect(() => {
+    if (!autoCopy || copied.current) return;
+    copied.current = true;
+    void copy();
+  }, [autoCopy, name]);
   const [status, setStatus] = useState("");
   useEffect(() => {
     if (!status) return;
@@ -259,10 +274,11 @@ function CopyPhotoTitle({ name }: { name: string }) {
   </>;
 }
 
-function RegionEditor({ positionLabel, albumId, round, photo, admin, feedback = emptyFeedback, onEdit, previous, next, onClose, notice }: {
+function RegionEditor({ autoCopy, positionLabel, albumId, round, photo, admin, feedback = emptyFeedback, onEdit, previous, next, onClose, notice }: {
+  autoCopy: boolean;
   positionLabel?: string;
   albumId: string; round: number; photo: Photo; admin?: boolean; feedback?: ReviewPhotoFeedback;
-  previous?: () => void; next?: () => void; onClose: () => void;
+  previous?: (copy?: boolean) => void; next?: (copy?: boolean) => void; onClose: () => void;
   onEdit?: (feedback: ReviewPhotoFeedback) => void;
   notice?: ReactNode;
 }) {
@@ -337,12 +353,12 @@ function RegionEditor({ positionLabel, albumId, round, photo, admin, feedback = 
         {onEdit && drawButton}
         <div className="review-navigation" role="group" aria-label="Chuyển ảnh">
           <button type="button" className="secondary icon-button"
-            aria-label="Ảnh trước" aria-keyshortcuts="ArrowLeft" disabled={drawing || !previous} onClick={previous}>
+            aria-label="Ảnh trước" aria-keyshortcuts="ArrowLeft" disabled={drawing || !previous} onClick={() => previous?.(true)}>
             <ChevronLeft size={20} aria-hidden="true" />
           </button>
-          {admin && <CopyPhotoTitle name={photo.name} />}
+          {admin && <CopyPhotoTitle name={photo.name} autoCopy={autoCopy} />}
           <button type="button" className="secondary icon-button"
-            aria-label="Ảnh tiếp theo" aria-keyshortcuts="ArrowRight" disabled={drawing || !next} onClick={next}>
+            aria-label="Ảnh tiếp theo" aria-keyshortcuts="ArrowRight" disabled={drawing || !next} onClick={() => next?.(true)}>
             <ChevronRight size={20} aria-hidden="true" />
           </button>
         </div>
