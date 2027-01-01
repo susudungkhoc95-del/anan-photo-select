@@ -324,7 +324,7 @@ function RegionEditor({ positionLabel, albumId, round, photo, admin, feedback = 
 
   const gestureHint = admin ? null : drawing ? <p className="review-gesture-hint">Kéo trên ảnh để vẽ khung.</p>
     : loaded && <>
-      <p className="review-gesture-hint review-mouse-hint">Lăn để zoom · ← → để đổi ảnh</p>
+      <p className="review-gesture-hint review-mouse-hint">Lăn để zoom · {view.scale > 1 ? "Kéo để xem" : "Kéo ngang hoặc nhấn ← → để đổi ảnh"}</p>
       <p className="review-gesture-hint review-touch-hint">
         {view.scale > 1 ? "Kéo để xem · Chạm hai lần để thu về" : "Chụm hoặc chạm hai lần để zoom · Vuốt ngang để đổi ảnh"}
       </p>

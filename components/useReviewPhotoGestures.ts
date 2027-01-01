@@ -124,6 +124,13 @@ export function useReviewPhotoGestures({ active, previous, next }: {
       }
     }
 
+    function swipe(dx: number, dy: number) {
+      if (Math.abs(dx) < 42 || Math.abs(dx) <= Math.abs(dy) * 1.4) return false;
+      if (dx < 0) navigation.current.next?.();
+      else navigation.current.previous?.();
+      return true;
+    }
+
     function end(event: TouchEvent) {
       if (!element || !image || !gesture) return;
       const previousGesture = gesture;
@@ -143,10 +150,8 @@ export function useReviewPhotoGestures({ active, previous, next }: {
       if (previousGesture.kind === "pinch") return;
       const dx = end.x - previousGesture.start.x;
       const dy = end.y - previousGesture.start.y;
-      if (previousGesture.kind === "single" && Math.abs(dx) >= 42 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      if (previousGesture.kind === "single" && swipe(dx, dy)) {
         lastTap = null;
-        if (dx < 0) navigation.current.next?.();
-        else navigation.current.previous?.();
         return;
       }
       if (previousGesture.time === null || previousGesture.moved || Math.hypot(dx, dy) > 10 ||
@@ -170,7 +175,7 @@ export function useReviewPhotoGestures({ active, previous, next }: {
     }
 
     function mouseDown(event: PointerEvent) {
-      if (!element || event.pointerType !== "mouse" || event.button !== 0 || current.current.scale <= 1 ||
+      if (!element || event.pointerType !== "mouse" || event.button !== 0 ||
           (event.target instanceof Element && event.target.closest("button"))) return;
       event.preventDefault();
       mouse = { id: event.pointerId, start: { x: event.clientX, y: event.clientY }, view: current.current };
@@ -178,11 +183,16 @@ export function useReviewPhotoGestures({ active, previous, next }: {
     }
 
     function mouseMove(event: PointerEvent) {
-      if (mouse?.id === event.pointerId) pan(mouse.view, event.clientX - mouse.start.x, event.clientY - mouse.start.y);
+      if (mouse?.id === event.pointerId && mouse.view.scale > 1) pan(mouse.view, event.clientX - mouse.start.x, event.clientY - mouse.start.y);
     }
 
     function mouseEnd(event: PointerEvent) {
-      if (mouse?.id === event.pointerId) mouse = null;
+      if (mouse?.id !== event.pointerId) return;
+      const { start, view } = mouse;
+      mouse = null;
+      if (event.type === "pointerup" && event.button === 0 && view.scale === 1 && current.current.scale === 1) {
+        swipe(event.clientX - start.x, event.clientY - start.y);
+      }
     }
 
     const resize = new ResizeObserver(() => {
@@ -200,6 +210,7 @@ export function useReviewPhotoGestures({ active, previous, next }: {
     element.addEventListener("touchcancel", cancel);
     element.addEventListener("pointerdown", mouseDown);
     element.addEventListener("pointermove", mouseMove);
+    element.addEventListener("pointerup", mouseEnd);
     element.addEventListener("lostpointercapture", mouseEnd);
     return () => {
       resize.disconnect();
@@ -210,6 +221,7 @@ export function useReviewPhotoGestures({ active, previous, next }: {
       element.removeEventListener("touchcancel", cancel);
       element.removeEventListener("pointerdown", mouseDown);
       element.removeEventListener("pointermove", mouseMove);
+      element.removeEventListener("pointerup", mouseEnd);
       element.removeEventListener("lostpointercapture", mouseEnd);
     };
   }, [active]);
